@@ -93,6 +93,8 @@ def launch(
         if phone
         else "node_ip: 10.55.0.1\n  udp_port: 7882"
     )
+    if phone and os.environ.get("HF_LAN_IP"):
+        rtc = "node_ip: " + os.environ["HF_LAN_IP"] + "\n  force_tcp: true"
     config = f"""port: 7880
 bind_addresses: [127.0.0.1]
 rtc:
@@ -233,8 +235,15 @@ if __name__ == "__main__":
     mode.add_argument("--test", action="store_true")
     mode.add_argument("--smoke", action="store_true")
     mode.add_argument("--audio-test", action="store_true")
+    args.add_argument(
+        "--lan",
+        action="store_true",
+        help="Wi-Fi pilot: --lan PRIVATE_IP [--prepare] or --lan --test",
+    )
     opts = args.parse_args()
-    if opts.phone:
+    if opts.lan and (not os.environ.get("HF_LAN_IP") or opts.phone):
+        args.error("Run via ./ship-radio --lan PRIVATE_IP")
+    if opts.phone or opts.lan:
         if (
             opts.stations
             or opts.smoke

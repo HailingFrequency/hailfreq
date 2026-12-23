@@ -1,4 +1,4 @@
-"""Private, short-lived USB seat handoff. Only instantiated by --phone."""
+"""Private, short-lived pilot handoff for USB and the opt-in Wi-Fi gateway."""
 
 import json
 import os
@@ -87,12 +87,18 @@ def bridge(http, pilot, gunner):
     try:
         for port in PORTS:
             path = Path(os.environ["HF_USB_DIR"]) / str(port)
+            # ICE-TCP must arrive at the advertised interface, still inside the private namespace.
+            host = (
+                os.environ.get("HF_LAN_IP", "127.0.0.1")
+                if port == 7881
+                else "127.0.0.1"
+            )
             proc = sp.Popen(
                 [
                     "socat",
                     "-S0",
                     f"UNIX-LISTEN:{path},fork,mode=0600",
-                    f"TCP4:127.0.0.1:{port}",
+                    f"TCP4:{host}:{port}",
                 ],
                 start_new_session=True,
             )
@@ -106,6 +112,23 @@ def bridge(http, pilot, gunner):
             else:
                 raise RuntimeError("Timed out waiting for USB bridge")
         http.pairing = Pairing(pilot)
+        if os.environ.get("HF_LAN_IP"):
+            import segno
+
+            url = "http://127.0.0.1:18787/phone"
+            gunner.evaluate(
+                """([url,qr,code])=>{
+                const row=document.createElement('section');
+                row.innerHTML='<img alt="Pilot page QR" width="116" style="float:right"><p>Wi-Fi pilot · Start Wi-Fi Link first</p><strong id="phoneCode"></strong> · Single use · 5 minutes<p></p>';
+                row.querySelector('img').src=qr;
+                row.querySelector('strong').textContent=code;
+                row.lastChild.textContent=url;
+                document.querySelector('header').after(row);
+            }""",
+                [url, segno.make_qr(url).png_data_uri(scale=5), http.pairing.code],
+            )
+            yield
+            return
         gunner.evaluate(
             """code=>{
             const row=document.createElement('section');

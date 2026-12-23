@@ -86,6 +86,7 @@ export class ShipRadio {
     };
     room
       .on(RoomEvent.Reconnecting, () => lost("Reconnecting"))
+      .on(RoomEvent.SignalReconnecting, () => lost("Signaling interrupted"))
       .on(RoomEvent.Disconnected, (reason) => {
         const label = typeof reason === "number" ? DisconnectReason[reason] : undefined;
         lost(label ?? "Disconnected");

@@ -2,11 +2,17 @@ import { isE2EESupported } from "livekit-client";
 import { ShipRadio, type Grant } from "../src/renderer/voice/ShipRadio";
 import {
   attachSignal,
+  qualityText,
   testTone,
   labels,
   frequencies,
   type Signal,
 } from "./signals";
+
+const wireless = location.origin === "http://127.0.0.1:18787";
+const mobileLabel = wireless
+  ? "Nightfall · Wi-Fi radio"
+  : "Nightfall · USB radio";
 
 type SeatRoute = Grant & { key: number[] };
 type Assignment = { identity: string; primary: string; routes: SeatRoute[] };
@@ -49,6 +55,26 @@ window.startStation = ({ identity, primary, routes }) => {
   let oscillator: OscillatorNode | undefined;
   let heldBy: string | undefined;
   let message = "Offline";
+  let epoch = 0;
+  async function checkLink(minimum: number, previous?: number) {
+    const response = await fetch("/link", {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!response.ok) throw Error("Link unavailable");
+    const [current, links] = await response.json();
+    if (
+      !Number.isInteger(links) ||
+      links < minimum ||
+      !Number.isInteger(current) ||
+      (previous !== undefined && current !== previous)
+    )
+      throw Error("Link lost");
+    return current;
+  }
+  let joinedBefore = false;
+  let rejoinMs: number | undefined;
   const ready = () => main.dataset.state === "ready";
   const listening = () => !!monitor && !!radio?.nets.includes(monitor.net);
   const latched = () => !!oscillator && !heldBy;
@@ -126,6 +152,7 @@ window.startStation = ({ identity, primary, routes }) => {
         `${labels[t.from]} · ${t.hz ? t.hz + " Hz" : "quiet"} · ${t.bytes.toLocaleString()} B`,
     );
     text("rx", lines.join("\n") || "No incoming audio tracks");
+    text("quality", qualityText(signals.values()));
   }
   function release() {
     heldBy = undefined;
@@ -165,6 +192,7 @@ window.startStation = ({ identity, primary, routes }) => {
     meters();
   }
   async function join() {
+    const started = performance.now();
     main.dataset.state = "connecting";
     message = "Joining…";
     paint();
@@ -176,7 +204,7 @@ window.startStation = ({ identity, primary, routes }) => {
     gain.connect(audio.destination);
     const session: ShipRadio = new ShipRadio({
       identity,
-      url: "ws://127.0.0.1:7880",
+      url: wireless ? "ws://127.0.0.1:18787" : "ws://127.0.0.1:7880",
       worker: () => new Worker("/worker.js", { type: "module" }),
       receive: (net, from, track, encrypted) =>
         attachSignal(
@@ -201,8 +229,20 @@ window.startStation = ({ identity, primary, routes }) => {
         if (route.publish) await session.join(route, new Uint8Array(route.key));
       }
       if (radio !== session) return;
+      if (wireless) {
+        const current = await checkLink(session.nets.length);
+        if (radio !== session) return;
+        epoch = current;
+      }
       main.dataset.state = "ready";
-      message = "Connected";
+      rejoinMs = joinedBefore
+        ? Math.round(performance.now() - started)
+        : undefined;
+      joinedBefore = true;
+      message =
+        rejoinMs === undefined
+          ? "Connected"
+          : `Rejoined muted · ${rejoinMs} ms from Join`;
       paint();
     } catch {
       if (radio === session) void leave("Unable to join · retry or relaunch");
@@ -351,10 +391,37 @@ window.startStation = ({ identity, primary, routes }) => {
   document.onvisibilitychange = () => {
     if (document.hidden) blur();
   };
+  // A failed ICE-TCP socket can still appear connected to the browser for seconds.
+  // This is a liveness tripwire, not a permission check or proof of decoded audio.
+  if (wireless) {
+    let checking = false;
+    setInterval(async () => {
+      const session = radio;
+      if (!session || checking || !ready() || changing || (!mic && !session.tx))
+        return;
+      checking = true;
+      const count = session.nets.length;
+      try {
+        await checkLink(count, epoch);
+      } catch {
+        if (session === radio && !changing && session.nets.length === count)
+          void leave(
+            "Wi-Fi link interrupted · restore connection, then tap Join",
+          );
+      } finally {
+        checking = false;
+      }
+    }, 750);
+  }
   window.onpagehide = stopAll;
+  window.addEventListener("offline", () => {
+    if (radio)
+      void leave("Network offline · restore connection, then tap Join");
+  });
   window.stationSnapshot = () => ({
     identity,
     ready: ready(),
+    rejoinMs,
     muted,
     mic: !!mic,
     speaker,
@@ -373,6 +440,7 @@ if (location.pathname === "/phone") {
   const code = document.querySelector<HTMLInputElement>("#code")!;
   const pair = document.querySelector<HTMLButtonElement>("#pair")!;
   const notice = document.querySelector("#notice")!;
+  form.querySelector(".eyebrow")!.textContent = mobileLabel;
   main.hidden = true;
   form.hidden = false;
   if (
@@ -381,7 +449,7 @@ if (location.pathname === "/phone") {
     !isE2EESupported()
   ) {
     notice.textContent =
-      "Secure microphone or encrypted audio unavailable. Use current Chrome on the USB address.";
+      "Secure microphone or encrypted audio unavailable. Use current Chrome on the displayed address.";
     code.disabled = pair.disabled = true;
   }
   form.onsubmit = async (event) => {
@@ -403,12 +471,12 @@ if (location.pathname === "/phone") {
       window.startStation(seat);
       form.remove();
       main.hidden = false;
-      main.querySelector(".eyebrow")!.textContent = "Nightfall · USB radio";
+      main.querySelector(".eyebrow")!.textContent = mobileLabel;
       document.querySelector("#crew")!.textContent = "Hold to talk · Crew";
       document.querySelector("#status")!.textContent = "Paired · Tap Join";
     } catch {
       notice.textContent =
-        "Check USB and code. If expired or already used, restart the desktop exercise.";
+        "Check connection and code. If expired or already used, restart the desktop exercise.";
       pair.disabled = false;
     } finally {
       code.value = "";

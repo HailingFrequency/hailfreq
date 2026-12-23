@@ -97,6 +97,19 @@ button.on {
   color: #a2dcb9;
 }
 
+#diagnostics {
+  font-size: 13px;
+}
+#diagnostics summary {
+  color: var(--gold, #bec8d1);
+  cursor: pointer;
+  line-height: 26px;
+}
+#quality {
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
+
 #input,
 #listen,
 #audience,
@@ -155,6 +168,9 @@ body:has(#rpk:checked) .hold.on {
   margin-top: 16px;
 }
 @media (max-width: 480px) {
+  #diagnostics summary {
+    line-height: 44px;
+  }
   main {
     padding-inline: 10px;
   }

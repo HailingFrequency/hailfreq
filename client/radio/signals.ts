@@ -1,4 +1,5 @@
 import type { RemoteAudioTrack } from "livekit-client";
+import { receiverSample, type Quality } from "./quality";
 
 export const labels: Record<string, string> = {
   captain: "Idris captain",
@@ -20,7 +21,28 @@ export type Signal = {
   hz: number;
   bytes: number;
   encrypted: boolean;
+  quality?: Quality;
 };
+
+function metric(value: number | undefined, unit: string) {
+  if (value === undefined) return "—";
+  return (value > 0 && value < 0.1 ? "<0.1" : value.toFixed(1)) + unit;
+}
+
+export function qualityText(
+  signals: Iterable<Pick<Signal, "from" | "quality">>,
+) {
+  const lines = Array.from(signals, ({ from, quality }) =>
+    [
+      labels[from],
+      `Jitter ${metric(quality?.jitterMs, " ms")}`,
+      `Loss ${metric(quality?.lossPct, "%")}`,
+      `RTT ${metric(quality?.rttMs, " ms")}`,
+    ].join(" · "),
+  );
+  return lines.join("\n") || "No incoming audio tracks";
+}
+
 export function testTone(context: AudioContext, name: string) {
   const osc = context.createOscillator(),
     level = context.createGain(),
@@ -57,10 +79,10 @@ export function attachSignal(
   source.connect(analyser);
   analyser.connect(output);
   const spectrum = new Float32Array(analyser.frequencyBinCount);
-  const entry = { owner, net, from, hz: 0, bytes: 0, encrypted };
+  const entry: Signal = { owner, net, from, hz: 0, bytes: 0, encrypted };
   const sid = owner + ":" + net + ":" + track.sid;
   receivers.set(sid, entry);
-  const timer = window.setInterval(async () => {
+  const timer = window.setInterval(() => {
     analyser.getFloatFrequencyData(spectrum);
     const peak = Math.max(...spectrum);
     entry.hz =
@@ -69,15 +91,25 @@ export function attachSignal(
             (spectrum.indexOf(peak) * context.sampleRate) / analyser.fftSize,
           )
         : 0;
-    try {
-      entry.bytes = (await track.getReceiverStats())?.bytesReceived ?? 0;
-    } catch {
-      /* teardown */
-    }
   }, 100);
+
+  const panel = document.querySelector<HTMLDetailsElement>("#diagnostics");
+  const sample = receiverSample();
+  let pending = false;
+  const stats = window.setInterval(async () => {
+    if (pending) return;
+    pending = true;
+    const report = await track.getRTCStatsReport().catch(() => undefined);
+    pending = false;
+    if (receivers.get(sid) !== entry) return;
+    const { bytes, quality } = sample(report, !!panel?.open);
+    if (bytes !== undefined) entry.bytes = bytes;
+    entry.quality = quality;
+  }, 1000);
   return () => {
     clearInterval(timer);
-    receivers.delete(sid);
+    clearInterval(stats);
+    if (receivers.get(sid) === entry) receivers.delete(sid);
     source.disconnect();
     analyser.disconnect();
     track.detach(sink);

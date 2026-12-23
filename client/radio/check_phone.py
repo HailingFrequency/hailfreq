@@ -1,6 +1,7 @@
-"""End-to-end USB stand-in: isolated Chromium with no IP route to the desktop."""
+"""Touch Chromium in a separate namespace: USB stand-in or isolated virtual LAN."""
 
 import os
+import time
 from pathlib import Path
 
 
@@ -25,6 +26,11 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
 
     wait(gunner, "s.ready && s.muted && s.speaker")
     wait(captain, "s.ready && s.muted")
+    lan = bool(os.environ.get("HF_LAN_IP"))
+    if lan:
+        from check_lan import start_link
+
+        link = start_link()
     browser = pw.chromium.launch(
         executable_path=Path("radio/phone_browser.sh").resolve(),
         headless=True,
@@ -42,7 +48,15 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
             permissions=["microphone"],
         )
         p.set_default_timeout(7500)
-        p.goto("http://127.0.0.1:8787/phone")
+        p.goto("http://127.0.0.1:18787/phone" if lan else "http://127.0.0.1:8787/phone")
+        if lan:
+            assert "Wi-Fi radio" in p.locator("#pairing").text_content()
+            assert "data:image/png" in gunner.locator(
+                'img[alt="Pilot page QR"]'
+            ).get_attribute("src")
+            assert p.evaluate(
+                "async()=>!(await (await fetch('/station.css')).text()).includes('webp')"
+            )
         assert p.evaluate("isSecureContext && !!navigator.mediaDevices?.getUserMedia")
         assert not p.evaluate("!!window.stationSnapshot")
         code = gunner.locator("#phoneCode").text_content()
@@ -73,8 +87,30 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
         rx(p, crew)
         p.tap("#monitor")
         rx(p, crew, ("captain", 660))
+        if lan:
+            assert p.evaluate("stationSnapshot().rx.every(t=>!t.quality)")
+            p.tap("#diagnostics summary")
+            wait(
+                p,
+                "s.rx.every(t=>Number.isFinite(t.quality?.jitterMs) && Number.isFinite(t.quality?.lossPct))",
+            )
+            p.wait_for_function(
+                "()=>document.querySelector('#quality').textContent.split('Loss ').length===3 && !document.querySelector('#quality').textContent.includes('Loss —')",
+                timeout=3000,
+            )
+            print(
+                "Measured virtual LAN:",
+                p.locator("#quality").text_content(),
+                flush=True,
+            )
         p.tap("#monitor")
         rx(p, crew)
+        if lan:
+            p.wait_for_function(
+                "()=>!document.querySelector('#quality').textContent.includes('captain')"
+            )
+            p.tap("#diagnostics summary")
+            wait(p, "s.rx.every(t=>!t.quality)")
         p.tap("#crewTone")
         rx(gunner, ("pilot", 880))
         p.tap("#stop")
@@ -101,6 +137,22 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
         client.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         rx(gunner)
         wait(p, "!s.tx")
+        # Browser offline notification while a real PTT gesture is still down.
+        p.keyboard.down("v")
+        wait(gunner, 's.rx.some(t=>t.from==="pilot" && t.encrypted && t.bytes>0)')
+        p.evaluate("window.dispatchEvent(new Event('offline'))")
+        wait(p, "!s.ready && s.muted && !s.mic && !s.tx")
+        p.wait_for_selector('main[data-state="idle"]')
+        rx(gunner)
+        p.tap("#join")
+        wait(p, "s.ready && s.muted && !s.mic && !s.tx && s.rejoinMs>0")
+        p.keyboard.up("v")
+        rx(p, crew)
+        rx(gunner)
+        print(
+            "PASS: offline notification during PTT, deliberate muted rejoin and no replay",
+            flush=True,
+        )
         p.tap("#leave")
         p.tap("#join")
         wait(p, "s.ready && s.muted && !s.mic")
@@ -109,6 +161,38 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
             "PASS: synthetic mic, held touch, release and muted rejoin; no Android device used",
             flush=True,
         )
+        if lan:
+            from check_lan import interrupt
+
+            for path in ("media", "signaling"):
+                p.tap("#mic")
+                wait(p, "s.mic && s.muted")
+                p.tap("#mute")
+                p.keyboard.down("v")
+                wait(
+                    gunner, 's.rx.some(t=>t.from==="pilot" && t.encrypted && t.bytes>0)'
+                )
+                start = time.monotonic()
+                interrupt(path)
+                wait(p, "!s.ready && s.muted && !s.mic && !s.tx")
+                elapsed = round((time.monotonic() - start) * 1000)
+                print("Cut to observed mic release (ms):", elapsed, flush=True)
+                assert elapsed < 3500, "Wireless microphone stayed active too long"
+                p.wait_for_selector('main[data-state="idle"]')
+                wait(gunner, "s.ready && !!s.tx")
+                wait(captain, "s.ready && !!s.tx")
+                p.tap("#join")
+                wait(p, "s.ready && s.muted && !s.mic && !s.tx && s.rejoinMs>0")
+                p.keyboard.up("v")
+                rx(p, crew)
+                rx(gunner)
+                print(
+                    "PASS:",
+                    path,
+                    "cut mid-PTT, desktop stayed up; muted Join to ready (ms):",
+                    p.evaluate("stationSnapshot().rejoinMs"),
+                    flush=True,
+                )
         disconnect_pilot()
         wait(p, "!s.ready && !s.mic && s.muted && !s.tx")
         p.wait_for_selector('main[data-state="idle"]')
@@ -117,3 +201,6 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
         print("PASS: safe disconnect reason and muted teardown", flush=True)
     finally:
         browser.close()
+        if lan:
+            link.terminate()
+            link.wait(timeout=5)

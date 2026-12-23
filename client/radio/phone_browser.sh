@@ -1,6 +1,9 @@
 #!/bin/sh
 # Test only: separate loopback and network stack. No device, LAN or ADB.
 set -eu
+if [ -n "${HF_TEST_PEER:-}" ] && [ -n "${HF_LAN_IP:-}" ]; then
+  exec nsenter -t "$HF_TEST_PEER" -n "$HF_TEST_CHROME" "$@"
+fi
 if [ "${1:-}" != --inside ]; then
   exec unshare -Urnpf --kill-child sh "$0" --inside "$@"
 fi

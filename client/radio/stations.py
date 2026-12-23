@@ -106,10 +106,16 @@ def run_stations(
                 assert not errors, errors
                 return
             gunner.bring_to_front()
-            print(
-                "USB pilot: open http://127.0.0.1:8787/phone in Chrome. Code in the gunner window. Close gunner to stop.",
-                flush=True,
-            )
+            if os.environ.get("HF_LAN_IP"):
+                print(
+                    "Wi-Fi pilot: start the paired Wi-Fi Link app, then open Chrome. Code in gunner. Close gunner to stop.",
+                    flush=True,
+                )
+            else:
+                print(
+                    "USB pilot: open http://127.0.0.1:8787/phone in Chrome. Code in the gunner window. Close gunner to stop.",
+                    flush=True,
+                )
             gunner.wait_for_event("close", timeout=0)
             return
         if testing:
