@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Nightfall · Station</title>
+  <link rel="stylesheet" href="/station.css" />
+  <form id="pairing" hidden autocomplete="off">
+    <div class="eyebrow">Nightfall · USB radio</div>
+    <h1>Hammerhead pilot</h1>
+    <label for="code">Enter the 8 digits from the gunner window.</label>
+    <div class="row">
+      <input
+        id="code"
+        inputmode="numeric"
+        pattern="[0-9]{8}"
+        maxlength="8"
+        required
+      />
+      <button id="pair" type="submit">Pair station</button>
+    </div>
+    <p id="notice" role="status">Pairing does not turn on your microphone.</p>
+  </form>
+  <main data-state="idle">
+    <header>
+      <div>
+        <div class="eyebrow">Nightfall · local station</div>
+        <h1 id="name">Waiting for seat</h1>
+      </div>
+      <label class="skin"
+        ><input type="checkbox" id="rpk" checked /><span class="default-name"
+          >Tactical skin</span
+        ><span class="local-name">RPK! skin</span></label
+      >
+    </header>
+    <div class="row">
+      <strong id="status" role="status">Offline</strong
+      ><button id="join" disabled>Join</button
+      ><button id="leave" disabled>Leave</button>
+    </div>
+    <section>
+      <div class="row">
+        <h2>Incoming</h2>
+        <button id="monitor" hidden>Listen to captain</button>
+        <button id="speaker">Speaker off</button>
+      </div>
+      <p id="listen"></p>
+      <div id="rx"></div>
+    </section>
+    <section>
+      <div class="row">
+        <h2>Push to talk</h2>
+        <button id="mic" disabled>Use microphone…</button>
+        <button id="mute" disabled>Unmute</button>
+      </div>
+      <p id="input">Test input · Microphone off</p>
+      <div class="row">
+        <button class="hold" id="crew" disabled>Hold V · Crew</button
+        ><button class="hold" id="cast" hidden disabled>Hold B · Orders</button>
+      </div>
+      <p id="audience"></p>
+    </section>
+    <footer>
+      <div class="row">
+        <div class="eyebrow">Continuous test tone</div>
+        <button id="crewTone" disabled>Crew tone</button
+        ><button id="castTone" hidden disabled>Orders tone</button>
+        <button id="stop" disabled>Stop all</button>
+      </div>
+      <small
+        >Test tones stay on when switching windows. PTT releases on blur. Use
+        headphones for microphone tests.</small
+      >
+    </footer>
+  </main>
+  <script type="module" src="/station.js"></script>
+</html>

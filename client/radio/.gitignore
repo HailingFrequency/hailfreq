@@ -1,0 +1,4 @@
+__pycache__/
+/build/
+# Community artwork stays on the machine that supplied it.
+/rpk/*.webp

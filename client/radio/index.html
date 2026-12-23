@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Hailing Frequency · Ship radio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0a111b;
+      color: #eef5fc;
+      font:
+        16px/1.45 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1140px;
+      padding: 24px;
+      margin: auto;
+    }
+    header,
+    footer,
+    .line {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      border-bottom: 1px solid #294052;
+      padding-bottom: 18px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 24px;
+      letter-spacing: -0.8px;
+    }
+    h2 {
+      font-size: 20px;
+    }
+    small,
+    .eyebrow {
+      color: #a7becd;
+    }
+    .eyebrow {
+      font: 12px monospace;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+    }
+    button,
+    select {
+      padding: 10px 15px;
+      border-radius: 7px;
+      background: #213749;
+      color: white;
+      font: 600 14px system-ui;
+      border: 1px solid #3b5266;
+      cursor: pointer;
+      min-height: 42px;
+    }
+    button:hover:not(:disabled) {
+      border-color: #6ee6ee;
+    }
+    button:disabled,
+    select:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .primary,
+    button.on {
+      background: #7ce0e1;
+      color: #081722;
+      border-color: #81e7ed;
+    }
+    #stop,
+    #leave {
+      color: #ffc7ac;
+    }
+    .push {
+      margin-left: auto;
+    }
+    #status {
+      margin: 16px 0;
+      color: #eed09e;
+    }
+    main[data-state="ready"] #status,
+    .ok {
+      color: #86e9bd;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    section {
+      border: 1px solid #2d4253;
+      background: #111f2d;
+      padding: 17px 20px;
+      border-radius: 11px;
+      min-width: 0;
+    }
+    .out {
+      margin: 13px 0;
+    }
+    .meter {
+      border-top: 1px solid #31465a;
+      padding-top: 10px;
+      margin-top: 13px;
+      min-height: 65px;
+      font: 14px/1.6 monospace;
+      color: #abc2d3;
+    }
+    .badge {
+      color: #7ce0e1;
+      font-size: 14px;
+    }
+    footer {
+      margin-top: 16px;
+      padding: 16px 18px;
+      background: #152738;
+      border-radius: 10px;
+    }
+    #ptt {
+      touch-action: none;
+      user-select: none;
+      min-width: 150px;
+    }
+    #summary {
+      font-size: 14px;
+      color: #abc2d3;
+      margin-top: 15px;
+    }
+    output {
+      font-weight: 600;
+      color: #8feac3;
+    }
+    #monitor {
+      font-size: 13px;
+      padding: 8px;
+    }
+    #source {
+      margin-right: 5px;
+    }
+    section.live {
+      border-color: #6de8bc;
+    }
+    #mix {
+      max-width: 100%;
+    }
+    #playback {
+      margin: 0 0 14px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #172b3a;
+    }
+    #playing {
+      flex: 1 1 270px;
+      color: #d6f7ff;
+      font-size: 14px;
+    }
+    section.headset {
+      box-shadow: inset 4px 0 #7ce0e1;
+    }
+    section.headset .badge::before {
+      content: "HEADSET · ";
+      font-size: 12px;
+      font-weight: 700;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #ffd18c;
+    }
+    @media (max-width: 900px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      main {
+        padding: 14px;
+      }
+      .push {
+        margin-left: 0;
+      }
+    }
+  </style>
+  <link rel="stylesheet" href="/radio.css" />
+  <main data-state="idle">
+    <header>
+      <div>
+        <div class="eyebrow">Hailing Frequency / Local development</div>
+        <h1>Nightfall · Ship radio</h1>
+      </div>
+      <label class="skin push"
+        ><input type="checkbox" id="rpk" checked /><span class="default-name"
+          >Tactical skin</span
+        ><span class="local-name">RPK! skin</span></label
+      >
+      <button id="example" class="primary">Run flight check</button
+      ><button id="join">Connect fleet</button
+      ><button id="stop" disabled>Stop all</button
+      ><button id="leave" disabled>Leave</button>
+    </header>
+    <p id="status" role="status">
+      Run flight check plays low-volume test tones. Connect fleet starts silent.
+      No microphone required.
+    </p>
+    <div class="line" id="playback">
+      <label for="mix" class="eyebrow">Playback</label>
+      <select id="mix" disabled>
+        <option value="auto" selected>Auto · follow test tones</option>
+        <option value="pilot">Hammerhead pilot</option>
+        <option value="gunner">Hammerhead gunner</option>
+        <option value="engineer">Idris engineer</option>
+        <option value="captain">Idris captain</option>
+        <option value="">Playback off</option>
+      </select>
+      <span id="playing" role="status"></span>
+    </div>
+    <div class="grid" id="grid"></div>
+    <footer>
+      <div>
+        <div class="eyebrow">Your station · Hammerhead</div>
+        <b>Pilot → crew only</b>
+      </div>
+      <select id="source" class="push" aria-label="Pilot input" disabled>
+        <option value="tone">Test tone</option>
+        <option value="mic">Use microphone…</option></select
+      ><button id="mute" disabled>Unmute</button
+      ><button id="ptt" class="primary" disabled>Hold V to talk</button>
+    </footer>
+    <p id="summary">
+      Auto plays the receiving headset for the latest active tone. Pick a
+      headset to stay with that listener. This changes only your local playback,
+      never who receives a transmission. Use headphones for mic tests.
+    </p>
+  </main>
+  <script type="module" src="/desk.js"></script>
+</html>

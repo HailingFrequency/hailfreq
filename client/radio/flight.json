@@ -1,0 +1,10 @@
+{
+  "scope": "nightfall",
+  "ships": [
+    {"id":"idris", "crew":["captain","engineer"]},
+    {"id":"hammerhead", "crew":["pilot","gunner"]}
+  ],
+  "broadcasts": [
+    {"id":"orders", "ship":"idris", "speaker":"captain", "recipients":["pilot"]}
+  ]
+}

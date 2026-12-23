@@ -10,6 +10,10 @@ Built for guilds that want their own infrastructure instead of trusting a third 
 
 **Client v0.3.0 · server kit-v0.3.1 — testing, security-hardened.** The full planned feature set is shipped (server kit, multi-net voice, admin board, Star Citizen integration, focused-app PTT, screen sharing, cross-server net bridges), plus a security-hardening pass: voice-E2EE key authorization, Electron sandbox/CSP/fuses, and a hardened, podman-compatible server kit. Expect rough edges; report what breaks.
 
+### In development: ship radio
+
+The [ship radio test bench](client/radio/README.md) is a separate Linux experiment, not part of the desktop release. Try a two-way crew intercom while switching a captain's orders on and off. The bench includes reproducible checks, a [physical phone test report](client/radio/README.md#what-we-tested), and the limitations of its trusted launcher. The test suite uses synthetic audio; the phone report describes a listening test, not a latency benchmark.
+
 ## Quick start
 
 ### Join a server (use the client)

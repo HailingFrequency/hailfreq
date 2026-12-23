@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["./desk.ts", "./station.ts"],
+  "compilerOptions": { "noEmit": true }
+}

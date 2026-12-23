@@ -1,0 +1,201 @@
+/* Selected at build time; no remote requests for community artwork. */
+@import "radio-artwork";
+@font-face {
+  font-family: Orbitron;
+  font-style: normal;
+  font-weight: 400 900;
+  src: url("./orbitron.woff2") format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  src: url("./inter.woff2") format("woff2");
+}
+.skin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.skin input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #cc1e1e;
+}
+body:has(#rpk:checked) {
+  --red: #cc1e1e;
+  --orange: #ff8a00;
+  --base: #0b0c0e;
+  --deep: #141618;
+  --panel: #1e2024;
+  --metal: #1f2226;
+  --edge: #717782;
+  --text: #e6e6e6;
+  --secondary: #d0d3d8;
+  --muted: #b9bcc2;
+  --white: #fff;
+  --online: #68a87b;
+  --gold: #e4c49c;
+  --line: #71778266;
+  --positive: #a8d9b5;
+
+  --plate: linear-gradient(170deg, #26282ced, #17191df5 65%, #131518fa);
+  --key: linear-gradient(#292c30, #17191d 66%, #101114);
+  --selected: linear-gradient(#3a2526, #27181a 75%, #581d1b);
+  --stamp: Orbitron, sans-serif;
+  color-scheme: dark;
+  font-family: Inter, sans-serif;
+  color: var(--text);
+  background-color: var(--base);
+  & header {
+    background:
+      var(--rail) left top/100% 21px no-repeat,
+      linear-gradient(#252628, #151619 72%, #0e0f11);
+    border-bottom: 1px solid #525457;
+    box-shadow: 0 3px 12px #0009;
+    z-index: 1;
+  }
+  & header::before {
+    content: "";
+    width: 80px;
+    height: 76px;
+    flex: none;
+    background:
+      var(--mark) center/50% auto no-repeat,
+      var(--bezel) center/100% 100% no-repeat;
+  }
+  & h1,
+  & h2,
+  & h3,
+  & .eyebrow,
+  & .skin,
+  & .label {
+    font-family: var(--stamp);
+    font-weight: 700;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+  }
+  & h1 {
+    font-size: clamp(16px, 1.45vw, 22px);
+    letter-spacing: 0.035em;
+    line-height: 1.3;
+  }
+  & h2 {
+    font-size: 16px;
+    letter-spacing: 0.035em;
+  }
+  & h3 {
+    font-size: 14px;
+  }
+  & .eyebrow,
+  & .label,
+  & .skin {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    line-height: 1.55;
+  }
+  & .eyebrow,
+  & .label {
+    color: var(--gold);
+  }
+  & .skin {
+    color: var(--secondary);
+    padding-inline: 5px;
+  }
+  @media (forced-colors: none) {
+    & .skin input:checked {
+      appearance: none;
+      border: 1px solid #ba5347;
+      box-shadow: inset 0 -2px var(--red);
+      background: var(--selected);
+      display: grid;
+      place-items: center;
+    }
+    & .skin input:checked::before {
+      content: "";
+      width: 7px;
+      height: 3px;
+      border: solid white;
+      border-width: 0 0 2px 2px;
+      transform: translateY(-1px) rotate(-45deg);
+    }
+  }
+  & button,
+  & select,
+  & input:not([type="checkbox"]) {
+    font-family: Inter, sans-serif;
+    border-radius: 2px;
+  }
+  & button:not(.fold),
+  & select {
+    background: var(--key);
+    border: 1px solid #484b51;
+    box-shadow:
+      inset 0 1px #ffffff12,
+      inset 0 -2px #070809,
+      0 1px 2px #0008;
+    color: var(--text);
+  }
+  & :is(button, select):not(:disabled):hover,
+  & .skin:hover {
+    border-color: var(--edge);
+    color: white;
+    background-color: #303236;
+  }
+  & button:not(.fold):not(:disabled):hover {
+    background: linear-gradient(#393c41, #212328);
+    box-shadow: inset 0 -2px var(--red);
+  }
+  & :is(button, select, input):focus-visible {
+    outline: 2px solid var(--orange);
+    outline-offset: 2px;
+  }
+  & button:is(.solid, .primary, .on),
+  & button:is(.solid, .primary, .on):not(:disabled):hover {
+    color: var(--white);
+    background: var(--selected);
+    border-color: #a53632;
+    box-shadow:
+      inset 0 -3px var(--red),
+      inset 0 1px #ffffff18,
+      0 1px 4px #000a;
+  }
+  & button:is(.solid, .primary, .on):not(:disabled):hover {
+    border-color: #ff7567;
+    background: linear-gradient(#722c29, #3b1414);
+  }
+  & button#leave {
+    color: #ffb6b0;
+    border-color: #653530;
+  }
+  & small,
+  & .sub {
+    color: var(--muted);
+  }
+  & footer {
+    background: var(--plate);
+    border-top: 1px solid #63656a;
+    box-shadow:
+      0 -4px 16px #0007,
+      inset 0 3px #0c0d0e;
+  }
+  @media (max-width: 860px) {
+    & header::before {
+      width: 48px;
+      height: 46px;
+    }
+    & .skin {
+      min-height: 44px;
+    }
+    & button,
+    & select {
+      min-height: 44px;
+    }
+  }
+}
