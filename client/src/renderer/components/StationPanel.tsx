@@ -1,0 +1,359 @@
+import { useEffect, useReducer, useRef, useState } from "react";
+import type { MatrixClient, MatrixEvent } from "matrix-js-sdk";
+import type { Operation } from "../matrix/operationTypes";
+import type { VoiceEngine } from "../voice/VoiceEngine";
+import { ShipRadio } from "../voice/ShipRadio";
+import { createLiveKitE2EEWorker } from "../voice/e2eeWorker";
+import { OperationSession } from "../voice/OperationSession";
+import {
+  type Assignment,
+  type Circuit,
+  publishCircuitKey,
+  requestStation,
+} from "../voice/operationRadio";
+import { StationSetup } from "./StationSetup";
+
+export function handleTalkPointerDown(
+  e: React.PointerEvent<HTMLButtonElement>,
+  press: (pointer: number) => void,
+) {
+  if (e.button === 0) {
+    // Let the previous talk button's blur release finish before this press.
+    e.currentTarget.focus({ preventScroll: true });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    press(e.pointerId);
+  }
+}
+
+export function stationStateChanged(
+  plan: Assignment,
+  commanderId: string,
+  ev: MatrixEvent,
+) {
+  const room = ev.getRoomId();
+  const circuit = plan.routes.some((route) => route.circuitId === room);
+  if (!circuit && room !== plan.organizationId && room !== plan.operationId)
+    return false;
+  if (ev.getType() === "m.room.member") {
+    // Circuit membership is exact. Other space members are checked by the server poll.
+    const member = ev.getStateKey() ?? "";
+    return (
+      circuit ||
+      member === plan.identity ||
+      member === commanderId ||
+      plan.routes.some((route) => route.members.includes(member))
+    );
+  }
+  return (
+    [
+      "m.room.power_levels",
+      "m.room.history_visibility",
+      "m.room.encryption",
+      "m.room.join_rules",
+      "org.hailfreq.operation",
+      "org.hailfreq.roster",
+    ].includes(ev.getType()) ||
+    (ev.getType() === "m.space.child" && ev.getStateKey() === plan.operationId)
+  );
+}
+
+const button =
+  "rounded-md border border-slate-600 bg-slate-800 px-4 py-2 font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-40";
+export function StationPanel({
+  client,
+  operation,
+  engine,
+}: {
+  client: MatrixClient;
+  operation: Operation;
+  engine: VoiceEngine;
+}) {
+  const [plan, setPlan] = useState<Assignment>();
+  const [status, setStatus] = useState("Disconnected · microphone off");
+  const [busy, setBusy] = useState(false);
+  const [, refresh] = useReducer((x) => x + 1, 0);
+  const current = useRef<OperationSession | null>(null);
+  const held = useRef<number | null>(null);
+  const epoch = useRef(0);
+  const session = current.current;
+  function release() {
+    held.current = null;
+    current.current?.release();
+    refresh();
+  }
+  function leave(message = "Disconnected · microphone off") {
+    ++epoch.current;
+    held.current = null;
+    current.current?.close();
+    current.current = null;
+    setPlan(undefined);
+    setBusy(false);
+    setStatus(message);
+  }
+  useEffect(() => {
+    function lost() {
+      leave(
+        "Station interrupted · microphone off · check assignment to rejoin muted",
+      );
+    }
+    function changed(ev: MatrixEvent) {
+      const p = current.current?.plan;
+      if (p && stationStateChanged(p, operation.commanderId, ev)) lost();
+    }
+    const timer = setInterval(async () => {
+      const active = current.current;
+      if (!active) return;
+      if (active.closed) return lost();
+      try {
+        await active.verify(await requestStation(client, operation.id));
+      } catch {
+        if (current.current === active) lost();
+      }
+    }, 15000);
+    window.addEventListener("blur", release);
+    window.addEventListener("offline", lost);
+    window.addEventListener("pagehide", lost);
+    client.on("RoomState.events" as any, changed);
+    return () => {
+      epoch.current++;
+      current.current?.close();
+      current.current = null;
+      clearInterval(timer);
+      client.off("RoomState.events" as any, changed);
+      window.removeEventListener("blur", release);
+      window.removeEventListener("offline", lost);
+      window.removeEventListener("pagehide", lost);
+    };
+  }, [client, operation.id, operation.commanderId, engine]);
+  async function act(
+    action: "check" | "join" | "mic" | "monitor" | "issue",
+    route?: Circuit,
+  ) {
+    if (busy) return;
+    const attempt = epoch.current;
+    setBusy(true);
+    const fail = () => {
+      if (epoch.current === attempt)
+        leave("Station interrupted · microphone off");
+    };
+    try {
+      if (action === "mic" || action === "monitor") {
+        if (action === "mic") await session?.selectMic();
+        else if (session) {
+          if (!session.monitoring)
+            await session.verify(await requestStation(client, operation.id));
+          await session.monitor();
+        }
+        return;
+      }
+      const next = await requestStation(client, operation.id);
+      if (epoch.current !== attempt) return;
+      setPlan(next);
+      if (action === "check") {
+        setStatus("Assignment verified · join muted");
+        return;
+      }
+      if (
+        !plan ||
+        next.routes.map((r) => r.net).join() !==
+          plan.routes.map((r) => r.net).join()
+      ) {
+        setStatus("Roster changed. Review your audience.");
+        return;
+      }
+      if (action === "issue" && route) {
+        await publishCircuitKey(
+          client,
+          next.routes.find((r) => r.net === route.net)!,
+        );
+        if (epoch.current === attempt)
+          setStatus("Key sent to the encrypted circuit. Join once it syncs.");
+        return;
+      }
+      const lease = engine.claimStation(fail);
+      try {
+        const radio = new ShipRadio({
+          identity: next.identity,
+          url: next.url,
+          worker: createLiveKitE2EEWorker,
+          receive: lease.receive,
+          failure: fail,
+        });
+        current.current = new OperationSession(client, next, lease, radio);
+        // Keep the exact route objects bound to this session.
+        await current.current.join();
+        if (epoch.current === attempt) setStatus("Connected · encrypted");
+      } catch (error) {
+        lease.release();
+        throw error;
+      }
+    } catch {
+      if (epoch.current === attempt)
+        leave(
+          action === "check"
+            ? "No station. Check membership, active roster and auth service."
+            : "Radio stopped. Check circuit keys, devices and other voice connections.",
+        );
+    } finally {
+      if (epoch.current === attempt) setBusy(false);
+    }
+  }
+  function press(route: Circuit, pointer: number) {
+    if (!session?.ready || held.current !== null || session.muted) return;
+    held.current = pointer;
+    void session.press(route).catch(() => {
+      if (current.current === session)
+        leave("Transmission failed · microphone off");
+    });
+    refresh();
+  }
+  return (
+    <section className="h-full overflow-y-auto bg-slate-950 p-6 text-sm text-slate-200">
+      <div className="mx-auto max-w-2xl space-y-5">
+        <div>
+          <p className="text-xs uppercase tracking-widest text-brand-400">
+            Ship radio · experimental
+          </p>
+          <h2 className="mt-1 text-2xl font-semibold">{operation.name}</h2>
+          <p role="status" className="mt-2 text-slate-400">
+            {status}
+          </p>
+        </div>
+        {plan && (
+          <div className="space-y-3">
+            <p className="break-all">
+              {plan.ship} · {plan.identity}
+            </p>
+            {plan.routes.map((route) => (
+              <article
+                key={route.net}
+                className="space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4"
+              >
+                <div className="flex justify-between">
+                  <strong className="uppercase">{route.kind}</strong>
+                  <span className="text-brand-300">
+                    {session?.tx === route.net
+                      ? "TRANSMITTING"
+                      : route.publish
+                        ? "Talk"
+                        : "Listen only"}
+                  </span>
+                </div>
+                <p className="break-all text-slate-300">
+                  {route.publish
+                    ? "Audience: " +
+                      (route.audience.join(", ") || "No other crew")
+                    : "From: " + route.receiveFrom.join(", ")}
+                </p>
+                {!session && (
+                  <p className="break-all text-xs text-slate-400">
+                    Key lead: {route.authority}
+                  </p>
+                )}
+                {!session && route.authority === plan.identity && (
+                  <button
+                    className={button}
+                    disabled={busy}
+                    onClick={() => void act("issue", route)}
+                  >
+                    Issue new {route.kind} key
+                  </button>
+                )}
+                {session?.ready && !route.publish && (
+                  <button
+                    className={button}
+                    disabled={busy}
+                    onClick={() => void act("monitor")}
+                  >
+                    {session.monitoring
+                      ? "Stop listening to orders"
+                      : "Listen to orders"}
+                  </button>
+                )}
+                {session?.ready && route.publish && (
+                  <button
+                    className={button + " touch-none select-none"}
+                    disabled={session.muted}
+                    onPointerDown={(e) =>
+                      handleTalkPointerDown(e, (id) => press(route, id))
+                    }
+                    onLostPointerCapture={(e) => {
+                      if (held.current === e.pointerId) release();
+                    }}
+                    onPointerUp={(e) => {
+                      if (held.current === e.pointerId) release();
+                    }}
+                    onPointerCancel={release}
+                    onKeyDown={(e) => {
+                      if (e.key === " ") {
+                        e.preventDefault();
+                        if (!e.repeat) press(route, -1);
+                      }
+                    }}
+                    onKeyUp={(e) => {
+                      if (e.key === " " && held.current === -1) release();
+                    }}
+                    onBlur={release}
+                  >
+                    Hold to talk · {route.kind}
+                  </button>
+                )}
+              </article>
+            ))}{" "}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {!session && (
+            <button
+              className={button}
+              disabled={busy}
+              onClick={() => void act("check")}
+            >
+              Check assignment
+            </button>
+          )}
+          {!session && plan && (
+            <button
+              className={button}
+              disabled={busy}
+              onClick={() => void act("join")}
+            >
+              Join muted
+            </button>
+          )}
+          {session?.ready &&
+            (!session.mic ? (
+              <button
+                className={button}
+                disabled={busy}
+                onClick={() => void act("mic")}
+              >
+                Use microphone
+              </button>
+            ) : (
+              <button
+                className={button}
+                onClick={() => {
+                  session.toggleMute();
+                  held.current = null;
+                  refresh();
+                }}
+              >
+                {session.muted ? "Unmute" : "Mute"}
+              </button>
+            ))}
+          {(session || busy) && (
+            <button className={button} onClick={() => leave()}>
+              Leave
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-slate-400">
+          Leaving this panel disconnects your radio. New keys require everyone
+          on that circuit to rejoin.
+        </p>
+        {!session && <StationSetup client={client} operation={operation} />}
+      </div>
+    </section>
+  );
+}

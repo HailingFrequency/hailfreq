@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { authorizeStation, Denied, issueStation, validId } from "./station.js";
 import express, { type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
@@ -74,6 +75,38 @@ const kickLimiter = rateLimit({
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
+// The client supplies only the selected operation. Resolve the identity, roster,
+// current memberships and route permissions independently on every refresh.
+const stationLimiter = rateLimit({ windowMs: 60_000, limit: 120, legacyHeaders: false });
+app.post("/station", stationLimiter, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const { matrixAccessToken, operationId } = req.body ?? {};
+  if (typeof matrixAccessToken !== "string" || !matrixAccessToken || typeof operationId !== "string" ||
+      !validId(operationId, "!")) {
+    return res.status(400).json({ error: "Matrix session and operation required" });
+  }
+  const signal = AbortSignal.timeout(8000);
+  async function get(path: string) {
+    const response = await fetch(`${SYNAPSE_URL}/_matrix/client/v3/${path}`, {
+      headers: { Authorization: `Bearer ${matrixAccessToken}` }, signal, redirect: "error",
+    });
+    if ([401,403,404].includes(response.status)) throw new Denied();
+    if (!response.ok) throw Error("Matrix service unavailable");
+    return response.json();
+  }
+  try {
+    const [{ user_id }, { joined_rooms }] = await Promise.all([get("account/whoami"), get("joined_rooms")]);
+    // /state by itself can return a historical snapshot for a former member.
+    const plan = await authorizeStation(user_id, operationId, async id => {
+      if (!Array.isArray(joined_rooms) || !joined_rooms.includes(id)) throw new Denied();
+      return get(`rooms/${encodeURIComponent(id)}/state`);
+    });
+    return res.json({ ...await issueStation(plan,LIVEKIT_API_KEY,LIVEKIT_API_SECRET), url:LIVEKIT_URL });
+  } catch (error) {
+    return res.status(error instanceof Denied ? 403 : 503).json({ error: "Station not available" });
+  }
+});
+
 app.post("/token", tokenLimiter, async (req: Request, res: Response) => {
   try {
     const { matrixAccessToken, matrixRoomId } = req.body as {
@@ -84,7 +117,7 @@ app.post("/token", tokenLimiter, async (req: Request, res: Response) => {
     if (!matrixAccessToken || typeof matrixAccessToken !== "string") {
       return res.status(400).json({ error: "matrixAccessToken required" });
     }
-    if (!matrixRoomId || typeof matrixRoomId !== "string" || !matrixRoomId.startsWith("!")) {
+    if (!matrixRoomId || typeof matrixRoomId !== "string" || !matrixRoomId.startsWith("!") || matrixRoomId.includes("/")) {
       return res.status(400).json({ error: "matrixRoomId required (Matrix room ID format)" });
     }
 
@@ -148,7 +181,7 @@ app.post("/kick", kickLimiter, async (req: Request, res: Response) => {
       targetUserId?: string;
     };
 
-    if (!matrixAccessToken || !matrixRoomId || !matrixRoomId.startsWith("!") || !targetUserId) {
+    if (!matrixAccessToken || !matrixRoomId || !matrixRoomId.startsWith("!") || matrixRoomId.includes("/") || !targetUserId) {
       return res.status(400).json({ error: "matrixAccessToken, matrixRoomId, targetUserId required" });
     }
     // M5: validate target is a well-formed Matrix user ID before passing it to
@@ -201,7 +234,7 @@ app.post("/kick", kickLimiter, async (req: Request, res: Response) => {
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => {
+app.listen(PORT, process.env.BIND_ADDRESS || "0.0.0.0", () => {
   console.log(`hailfreq-livekit-auth listening on :${PORT}`);
   console.log(`  Synapse: ${SYNAPSE_URL}`);
   console.log(`  LiveKit: ${LIVEKIT_URL}`);

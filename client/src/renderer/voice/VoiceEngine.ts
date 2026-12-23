@@ -149,7 +149,7 @@ export class VoiceEngine {
 
   /** Returns the Matrix room ID of the net currently being transmitted on, or null. */
   getActivePttNet(): string | null {
-    return this.activePttNet;
+    return this.station?.tx ?? this.activePttNet;
   }
 
   /**
@@ -209,8 +209,53 @@ export class VoiceEngine {
     }
   }
 
+  private station?: { stop: () => void; tx: string | null };
+  private joining = 0;
+  private disposed = false;
+
+  /** Exclusive ownership: no second PTT controller, voice activation or lounge join. */
+  claimStation(stop: () => void) {
+    if (this.disposed || this.station || this.nets.size || this.joining || this.activePttNet) {
+      throw Error("Leave other voice channels first");
+    }
+    this.ensureAudio();
+    const owner: { stop: () => void; tx: string | null } = { stop, tx: null };
+    this.station = owner;
+    void this.audioCtx?.resume();
+    this.micStream?.getTracks().forEach(t => t.stop());
+    this.micStream = null;
+    this.micSourceNode?.disconnect();
+    this.micSourceNode = null;
+    this.localMicAnalyser?.disconnect();
+    this.localMicAnalyser = null;
+    return {
+      capture: () => {
+        if (this.station !== owner) throw Error("Station closed");
+        return navigator.mediaDevices.getUserMedia(micConstraints(this.inputDeviceId));
+      },
+      transmitting: (id: string | null) => { owner.tx = id; },
+      receive: (_net: string, _from: string, track: RemoteAudioTrack) => {
+        if (this.station !== owner) return () => {};
+        const sink = new Audio();
+        sink.muted = true;
+        sink.volume = 0;
+        track.attach(sink);
+        const node = this.audioCtx!.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]));
+        node.connect(this.outputGain!);
+        return () => { node.disconnect(); track.detach(sink); };
+      },
+      release: () => { if (this.station === owner) this.station = undefined; },
+    };
+  }
+
   /** Subscribe to a net's voice. Connects to LiveKit + sets up audio routing. */
   async monitorNet(args: { matrixRoomId: string; priority: number }): Promise<void> {
+    if (this.station || this.disposed) throw Error("Voice engine unavailable during station use");
+    this.joining++;
+    try { await this.joinNet(args); } finally { this.joining--; }
+  }
+
+  private async joinNet(args: { matrixRoomId: string; priority: number }): Promise<void> {
     if (this.nets.has(args.matrixRoomId)) return;
     this.ensureAudio();
 
@@ -315,6 +360,7 @@ export class VoiceEngine {
 
   /** Push-to-talk: begin transmitting on the named net. */
   async startPtt(matrixRoomId: string): Promise<void> {
+    if (this.station || this.disposed) throw Error("Station owns push-to-talk");
     if (this.activePttNet === matrixRoomId) return;
     if (this.activePttNet) await this.stopPtt();
     const state = this.nets.get(matrixRoomId);
@@ -405,6 +451,12 @@ export class VoiceEngine {
    * first PTT is instant.
    */
   async getMicSource(): Promise<MediaStreamAudioSourceNode> {
+    if (this.station || this.disposed) throw Error("Station owns microphone");
+    this.joining++;
+    try { return await this.prepareMic(); } finally { this.joining--; }
+  }
+
+  private async prepareMic(): Promise<MediaStreamAudioSourceNode> {
     this.ensureAudio();
     if (!this.micStream) {
       try {
@@ -431,6 +483,7 @@ export class VoiceEngine {
   /** Set persisted audio devices and apply them live. Call after construction and on settings change. */
   async setAudioDevices(opts: { inputDeviceId?: string; outputDeviceId?: string }): Promise<void> {
     const inputChanged = opts.inputDeviceId !== this.inputDeviceId;
+    if (inputChanged) this.station?.stop();
     this.inputDeviceId = opts.inputDeviceId;
     this.outputDeviceId = opts.outputDeviceId;
     await this.applyOutputDevice();
@@ -480,6 +533,8 @@ export class VoiceEngine {
   }
 
   async shutdown(): Promise<void> {
+    this.disposed = true;
+    this.station?.stop();
     this.rotationHandle?.unsubscribe();
     this.rotationHandle = null;
     await this.stopPtt();

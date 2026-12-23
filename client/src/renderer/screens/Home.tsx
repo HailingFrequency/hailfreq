@@ -3,6 +3,8 @@ import type { MatrixClient, Room } from "matrix-js-sdk";
 import type { BridgeConfig, FocusedAppPttSettings, ServerEntry } from "@shared/types";
 import type { BridgeRunnerStatus } from "../bridge/types";
 import { Button } from "../components/Button";
+import { StationPanel } from "../components/StationPanel";
+import { StationInvites } from "../components/StationSetup";
 import { NetListPanel } from "../components/NetListPanel";
 import { CreateNetDialog } from "../components/CreateNetDialog";
 import { ModeTabBar, type SidebarMode } from "../components/ModeTabBar";
@@ -594,6 +596,8 @@ export function Home({
         }
       />
     );
+  } else if (mode === "ops" && selectedOperation && voiceEngine) {
+    mainArea = <StationPanel key={selectedOperation.id} operation={selectedOperation} client={client} engine={voiceEngine} />;
   } else if (mode === "lounge") {
     // Lounge with nothing selected: clean empty state (no center console)
     mainArea = (
@@ -675,6 +679,11 @@ export function Home({
         <div className="flex w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-950">
           <div className="flex-1 overflow-y-auto">
             {mode === "ops" ? (
+              <>
+              <StationInvites client={client} />
+              {selectedOperation && voiceEngine && (
+                <button className="m-3 rounded bg-brand-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => setSelectedChannelId(null)}>Ship radio</button>
+              )}
               <OperationsSidebar
                 operation={selectedOperation}
                 nodes={opNodes}
@@ -685,6 +694,7 @@ export function Home({
                 onInvite={selectedOperation ? handleOpenInvite : undefined}
                 onCreateOperation={() => setCreatingOp(true)}
               />
+              </>
             ) : (
               <LoungeSidebar
                 client={client}

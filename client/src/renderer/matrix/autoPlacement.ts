@@ -106,7 +106,8 @@ export function watchOperationActivation(
     if ((event as any).getType() !== OPERATION_EVENT) return;
 
     const content = (event as any).getContent() as Record<string, unknown>;
-    if (content.state !== "active") return;
+    // Dedicated encrypted circuits require explicit invite acceptance.
+    if (content.state !== "active" || content.organizationId) return;
 
     // If prevContent is available and was already active, skip (not a transition)
     const prevContent = (event as any).getPrevContent() as
