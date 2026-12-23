@@ -13,6 +13,8 @@ Build host: Linux, JDK (tested with 25), OpenSSL, zip and Android SDK platform 3
 
 Install only your own verified build, join the desktop Wi-Fi (active network, no VPN), start the desktop LAN radio and tap **Connect**. After local bind and TLS verification, the app opens Chrome. If needed, open `http://127.0.0.1:18787/phone` manually in Chrome while the app reports an active link. Use **Stop** in the helper or foreground notification; removing the helper task also stops it. The service has a 30-minute timer (Android may defer it during deep sleep). Android 13+ may show the service only in Active apps, not the notification drawer. There is no notification permission prompt. No adb, JVM, client credentials, system CA changes, mic or camera permissions are needed by the helper.
 
+After switching Wi-Fi off and on, wait until home Wi-Fi is active again. If the link is still running, use **Join** in the original paired Chrome tab, not **Open Chrome** or a refresh. On startup only, the helper retries missing routes for up to ten seconds. It does not use cellular, retry TLS failures, or re-enable transmission. If the desktop reports the exercise has ended, relaunch it and pair with a new code.
+
 The loopback listener is not Chrome-exclusive: other apps on the same phone can reach it. Use only a trusted phone. Keep server-side pairing, Host/Origin and route checks enabled. The helper copies opaque bytes, including WebSocket upgrades, to **only** the configured Wi-Fi IP on TCP 9443 using private trust, HTTPS endpoint verification and exact leaf comparison. No HTTP parsing, proxy selection or LiveKit ICE relay. Losing Wi-Fi requires reconnecting; an active listener does not guarantee ongoing desktop reachability.
 
 ## Linux transport and integration tests

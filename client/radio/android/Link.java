@@ -127,9 +127,23 @@ public final class Link implements Closeable {
         try {
             listener.setReuseAddress(true);
             listener.bind(new InetSocketAddress("127.0.0.1", 18787));
-            Socket probe = new Socket(Proxy.NO_PROXY);
-            try (SSLSocket checked = connect(probe)) { ready.run(); }
-            finally { drop(probe); }
+            // During Wi-Fi handover Android may briefly select cellular. Only
+            // retry missing routes at startup, never TLS errors or live streams.
+            long started = System.nanoTime();
+            while (!listener.isClosed()) {
+                Socket probe = new Socket(Proxy.NO_PROXY);
+                try (SSLSocket checked = connect(probe)) {
+                    ready.run();
+                    break;
+                } catch (NoRouteToHostException missing) {
+                    if (System.nanoTime() - started >= 10_000_000_000L) throw missing;
+                } finally { drop(probe); }
+                try { Thread.sleep(500); }
+                catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    throw new InterruptedIOException("Stopped");
+                }
+            }
             while (!listener.isClosed()) {
                 Socket local = listener.accept();
                 track(local);

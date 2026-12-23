@@ -48,6 +48,7 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
             permissions=["microphone"],
         )
         p.set_default_timeout(7500)
+
         p.goto("http://127.0.0.1:18787/phone" if lan else "http://127.0.0.1:8787/phone")
         if lan:
             assert "Wi-Fi radio" in p.locator("#pairing").text_content()
@@ -71,6 +72,23 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
         assert claim("11111111" if code != "11111111" else "22222222") == 403
         p.fill("#code", code)
         p.tap("#pair")
+        if lan:
+            # Remove only this test's private media socket. Keep real signaling up.
+            media = Path(os.environ["HF_USB_DIR"]) / "7881"
+            blocked = media.rename(media.with_name("blocked"))
+            try:
+                p.tap("#join")
+                p.wait_for_selector('main[data-state="idle"]', timeout=24000)
+            finally:
+                blocked.rename(media)
+            status = p.locator("#status").text_content()
+            assert "Signaling connected, voice path failed" in status, status
+            wait(p, "!s.ready && s.muted && !s.tx && !s.mic")
+
+            print(
+                "PASS: blocked initial voice path diagnosed without opening the mic",
+                flush=True,
+            )
         p.tap("#join")
         wait(p, 's.ready && s.identity==="pilot" && s.speaker && s.muted && !s.mic')
         assert claim(code) == 403 and p.evaluate(
@@ -163,6 +181,43 @@ def verify_phone(pw, chrome, flags, pages, disconnect_pilot):
         )
         if lan:
             from check_lan import interrupt
+
+            # A phone can retain cellular data and never emit browser 'offline'.
+            # Lose the test companion, try PTT, then retry Join before it returns.
+            p.tap("#mic")
+            wait(p, "s.mic && s.muted")
+            p.tap("#mute")
+            link.terminate()
+            link.wait(timeout=5)
+            p.keyboard.down("v")
+            wait(p, "!s.ready && s.muted && !s.mic && !s.tx")
+            p.wait_for_selector('main[data-state="idle"]', timeout=4500)
+            assert p.locator("#join").is_enabled()
+            worker_requests = []
+
+            def observe_worker(req):
+                if req.url.endswith("/worker.js"):
+                    worker_requests.append(True)
+
+            p.on("request", observe_worker)
+            p.tap("#join")
+            p.wait_for_selector('main[data-state="idle"]', timeout=4500)
+            status = p.locator("#status").text_content()
+            assert "Wi-Fi" in status and "tap Join" in status, status
+            assert not worker_requests, "Tried loading a worker without the companion"
+            wait(p, "!s.ready && s.muted && !s.mic && !s.tx")
+            link = start_link()
+            p.tap("#join")
+            wait(p, "s.ready && s.muted && !s.mic && !s.tx && s.rejoinMs>0")
+            assert worker_requests, "Expected a fresh encryption worker on Join"
+            p.remove_listener("request", observe_worker)
+            p.keyboard.up("v")
+            rx(p, crew)
+            rx(gunner)
+            print(
+                "PASS: unavailable companion, early retry and muted recovery",
+                flush=True,
+            )
 
             for path in ("media", "signaling"):
                 p.tap("#mic")

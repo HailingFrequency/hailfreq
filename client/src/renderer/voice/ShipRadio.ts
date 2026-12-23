@@ -84,10 +84,20 @@ export class ShipRadio {
     const lost = (cause: string) => {
       if (!closing) this.fail(`Radio interrupted · ${cause} · ${net}`);
     };
+    // LiveKit emits Disconnected before rejecting connect(). Its generic reason
+    // otherwise hides whether signaling completed before the transport failed.
+    let phase: "signaling" | "media" | "connected" = "signaling";
     room
+      .on(RoomEvent.SignalConnected, () => { phase = "media"; })
+      .on(RoomEvent.Connected, () => { phase = "connected"; })
       .on(RoomEvent.Reconnecting, () => lost("Reconnecting"))
       .on(RoomEvent.SignalReconnecting, () => lost("Signaling interrupted"))
       .on(RoomEvent.Disconnected, (reason) => {
+        if (reason === DisconnectReason.UNKNOWN_REASON || reason == null) {
+          if (phase === "media") return lost("Signaling connected, voice path failed");
+          if (phase === "signaling") return lost("Signaling did not finish");
+          return lost("Connection lost after join");
+        }
         const label = typeof reason === "number" ? DisconnectReason[reason] : undefined;
         lost(label ?? "Disconnected");
       })
@@ -165,7 +175,8 @@ export class ShipRadio {
         .catch(() => {})
         .then(async () => {
           try {
-            await link?.connection.stopMicPublishing();
+            // Full shutdown disconnects the room and removes all publications.
+            if (!this.blocked) await link?.connection.stopMicPublishing();
           } catch {
             this.fail("Unable to close transmission");
           }
@@ -184,7 +195,9 @@ export class ShipRadio {
   }
   async close() {
     this.blocked = true;
-    await this.release();
+    // Stop local audio synchronously, but don't wait for a pending publish:
+    // it can depend on a reconnection that only disconnect() will cancel.
+    void this.release().catch(() => {});
     await Promise.all(this.nets.map((net) => this.leave(net)));
   }
 }

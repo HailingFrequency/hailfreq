@@ -43,7 +43,7 @@ public final class LinkService extends Service {
         connected = false;
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel("link", "Wi-Fi link", NotificationManager.IMPORTANCE_LOW));
-        indicate("Checking desktop…");
+        indicate("Waiting for Wi-Fi and checking desktop…");
         main.postDelayed(() -> finish("30-minute link expired"), 30 * 60_000L);
         new Thread(() -> runLink(token), "link-listener").start();
         return START_NOT_STICKY;
@@ -75,7 +75,7 @@ public final class LinkService extends Service {
     }
 
     private void runLink(Object token) {
-        String failure = "Check Wi-Fi, desktop and certificate";
+        String failure = "Link stopped. Tap Connect to retry.";
         try {
             try (BufferedReader ip = new BufferedReader(new InputStreamReader(getAssets().open("ip")));
                  InputStream cert = getAssets().open("desktop.der");
@@ -92,8 +92,18 @@ public final class LinkService extends Service {
             }
         } catch (BindException busy) {
             failure = "Local port 18787 is busy";
+        } catch (java.net.NoRouteToHostException missing) {
+            failure = "No Wi-Fi route. Join the desktop's Wi-Fi without a VPN, then tap Connect.";
+        } catch (java.net.SocketTimeoutException timeout) {
+            failure = "Desktop timed out. Check the LAN radio and Wi-Fi, then tap Connect.";
+        } catch (java.net.ConnectException refused) {
+            failure = "Cannot connect to desktop. Start the LAN radio, then tap Connect.";
+        } catch (SecurityException denied) {
+            failure = "Android denied network access. Check app permissions.";
         } catch (SSLException | java.security.GeneralSecurityException invalid) {
             failure = "TLS check failed. Check the certificate and clock.";
+        } catch (IOException network) {
+            failure = "Network connection failed. Wait for Wi-Fi, then tap Connect.";
         } catch (Exception unavailable) {
             // Do not put endpoint or certificate details in Android logs.
         }

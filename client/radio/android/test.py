@@ -7,6 +7,7 @@ import select
 import socket
 import ssl
 import subprocess as sp
+import sys
 import tempfile
 import threading
 import unittest
@@ -59,6 +60,22 @@ def cert(folder, name, ip):
         stderr=sp.PIPE,
     )
     return pem
+
+
+class Verifier(unittest.TestCase):
+    def test_refuses_optimized_python_before_inputs(self):
+        result = sp.run(
+            [sys.executable, "-O", ROOT / "verify.py"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(
+            result.stderr.strip(),
+            "Verification requires assertions: remove -O and unset PYTHONOPTIMIZE",
+        )
+        self.assertNotIn("PASS", result.stdout)
 
 
 class Transport(unittest.TestCase):
@@ -159,6 +176,43 @@ class Transport(unittest.TestCase):
         _, error = p.communicate(timeout=3)
         self.assertNotEqual(p.returncode, 0)
         return error
+
+    def test_wifi_returns_during_startup(self):
+        self.gateway(self.pin)
+        sp.run(
+            [
+                "javac",
+                "--release",
+                "11",
+                "-cp",
+                self.classes,
+                "-d",
+                self.folder,
+                ROOT / "StartupTest.java",
+            ],
+            check=True,
+        )
+        p = sp.Popen(
+            [
+                "java",
+                "-cp",
+                f"{self.folder}:{self.classes}",
+                "radio.StartupTest",
+                self.ip,
+                self.pin,
+            ],
+            stdout=sp.PIPE,
+            stderr=sp.PIPE,
+            text=True,
+        )
+        self.addCleanup(self.stop, p)
+        assert p.stdout is not None
+        self.assertTrue(select.select([p.stdout], [], [], 8)[0])
+        self.assertEqual(p.stdout.readline().strip(), "READY")
+        with socket.create_connection(LOCAL, 3) as client:
+            client.sendall(b"hello")
+            with client.makefile("rb") as source:
+                self.assertEqual(source.read(5), b"hello")
 
     def test_wrong_certificate(self):
         self.gateway(cert(self.folder, "other", self.ip))

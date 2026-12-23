@@ -224,6 +224,18 @@ window.startStation = ({ identity, primary, routes }) => {
     radio = session;
     try {
       await audio.resume();
+      if (wireless && radio === session) {
+        // Android may still have cellular data while the Wi-Fi link is down.
+        // Check this paired gateway before fetching the encryption worker;
+        // a failed worker download otherwise surfaces as an encryption error.
+        try {
+          await checkLink(0);
+        } catch {
+          if (radio === session)
+            void leave("Check Wi-Fi and the companion, then tap Join");
+          return;
+        }
+      }
       for (const route of routes) {
         if (radio !== session) return;
         if (route.publish) await session.join(route, new Uint8Array(route.key));
