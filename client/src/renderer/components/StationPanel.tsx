@@ -9,7 +9,9 @@ import {
   type Assignment,
   type Circuit,
   publishCircuitKey,
+  prepareCircuit,
   requestStation,
+  waitForStationSync,
 } from "../voice/operationRadio";
 import { StationSetup } from "./StationSetup";
 
@@ -59,6 +61,7 @@ export function stationStateChanged(
 
 const button =
   "rounded-md border border-slate-600 bg-slate-800 px-4 py-2 font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-40";
+const fanPreference = "hf.station.suppressFans";
 export function StationPanel({
   client,
   operation,
@@ -71,8 +74,16 @@ export function StationPanel({
   const [plan, setPlan] = useState<Assignment>();
   const [status, setStatus] = useState("Disconnected · microphone off");
   const [busy, setBusy] = useState(false);
+  const [suppressFans, setSuppressFans] = useState(() => {
+    try {
+      return window.localStorage.getItem(fanPreference) === "on";
+    } catch {
+      return false;
+    }
+  });
   const [, refresh] = useReducer((x) => x + 1, 0);
   const current = useRef<OperationSession | null>(null);
+  const preparing = useRef<Assignment | null>(null);
   const held = useRef<number | null>(null);
   const epoch = useRef(0);
   const session = current.current;
@@ -83,6 +94,7 @@ export function StationPanel({
   }
   function leave(message = "Disconnected · microphone off") {
     ++epoch.current;
+    preparing.current = null;
     held.current = null;
     current.current?.close();
     current.current = null;
@@ -97,7 +109,7 @@ export function StationPanel({
       );
     }
     function changed(ev: MatrixEvent) {
-      const p = current.current?.plan;
+      const p = current.current?.plan ?? preparing.current;
       if (p && stationStateChanged(p, operation.commanderId, ev)) lost();
     }
     const timer = setInterval(async () => {
@@ -116,6 +128,7 @@ export function StationPanel({
     client.on("RoomState.events" as any, changed);
     return () => {
       epoch.current++;
+      preparing.current = null;
       current.current?.close();
       current.current = null;
       clearInterval(timer);
@@ -138,7 +151,7 @@ export function StationPanel({
     };
     try {
       if (action === "mic" || action === "monitor") {
-        if (action === "mic") await session?.selectMic();
+        if (action === "mic") await session?.selectMic(suppressFans);
         else if (session) {
           if (!session.monitoring)
             await session.verify(await requestStation(client, operation.id));
@@ -148,11 +161,28 @@ export function StationPanel({
       }
       const next = await requestStation(client, operation.id);
       if (epoch.current !== attempt) return;
-      setPlan(next);
       if (action === "check") {
+        setPlan(undefined);
+        setStatus("Syncing assignment and circuits · microphone off");
+        try {
+          await waitForStationSync(
+            client,
+            next,
+            () => epoch.current === attempt,
+          );
+        } catch {
+          if (epoch.current === attempt)
+            leave(
+              "Circuit sync incomplete · microphone off · check assignment again",
+            );
+          return;
+        }
+        if (epoch.current !== attempt) return;
+        setPlan(next);
         setStatus("Assignment verified · join muted");
         return;
       }
+      setPlan(next);
       if (
         !plan ||
         next.routes.map((r) => r.net).join() !==
@@ -161,15 +191,23 @@ export function StationPanel({
         setStatus("Roster changed. Review your audience.");
         return;
       }
+      preparing.current = next;
+      const active = () => epoch.current === attempt;
       if (action === "issue" && route) {
         await publishCircuitKey(
           client,
           next.routes.find((r) => r.net === route.net)!,
+          active,
         );
         if (epoch.current === attempt)
           setStatus("Key sent to the encrypted circuit. Join once it syncs.");
         return;
       }
+      for (const circuit of next.routes) {
+        if (!active()) return;
+        await prepareCircuit(client, circuit, active);
+      }
+      if (!active()) return;
       const lease = engine.claimStation(fail);
       try {
         const radio = new ShipRadio({
@@ -179,7 +217,18 @@ export function StationPanel({
           receive: lease.receive,
           failure: fail,
         });
-        current.current = new OperationSession(client, next, lease, radio);
+        current.current = new OperationSession(
+          client,
+          next,
+          lease,
+          radio,
+          () => {
+            if (epoch.current === attempt)
+              leave(
+                "Fan filter stopped · microphone off · rejoin to try again",
+              );
+          },
+        );
         // Keep the exact route objects bound to this session.
         await current.current.join();
         if (epoch.current === attempt) setStatus("Connected · encrypted");
@@ -187,15 +236,29 @@ export function StationPanel({
         lease.release();
         throw error;
       }
-    } catch {
+    } catch (error) {
+      if (
+        epoch.current === attempt &&
+        (error as { httpStatus?: number })?.httpStatus === 429
+      ) {
+        leave(
+          "Homeserver rate limit · microphone off · wait before checking your assignment again.",
+        );
+        return;
+      }
       if (epoch.current === attempt)
         leave(
-          action === "check"
-            ? "No station. Check membership, active roster and auth service."
-            : "Radio stopped. Check circuit keys, devices and other voice connections.",
+          action === "mic" && suppressFans
+            ? "Microphone or fan filter unavailable · rejoin and try without extra suppression."
+            : action === "check"
+              ? "No station. Check membership, active roster and auth service."
+              : "Radio stopped. Check circuit keys, devices and other voice connections.",
         );
     } finally {
-      if (epoch.current === attempt) setBusy(false);
+      if (epoch.current === attempt) {
+        preparing.current = null;
+        setBusy(false);
+      }
     }
   }
   function press(route: Circuit, pointer: number) {
@@ -302,6 +365,32 @@ export function StationPanel({
             ))}{" "}
           </div>
         )}
+        {session?.ready && (
+          <div className="space-y-1">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={suppressFans}
+                disabled={busy || !!session.mic}
+                onChange={(event) => {
+                  const enabled = event.target.checked;
+                  setSuppressFans(enabled);
+                  try {
+                    localStorage.setItem(fanPreference, enabled ? "on" : "off");
+                  } catch {
+                    /* Session-only preference if storage is blocked. */
+                  }
+                }}
+              />
+              Extra fan suppression
+            </label>
+            <p className="text-xs text-slate-400">
+              {session.mic
+                ? "Leave and rejoin to change microphone filtering."
+                : "Reduces steady noise locally while you talk. May soften quiet speech."}
+            </p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           {!session && (
             <button
@@ -349,8 +438,9 @@ export function StationPanel({
           )}
         </div>
         <p className="text-xs text-slate-400">
-          Leaving this panel disconnects your radio. New keys require everyone
-          on that circuit to rejoin.
+          Join muted creates missing keys for circuits you lead. Review your
+          audience first. Leaving this panel disconnects your radio. New keys
+          require everyone on that circuit to rejoin.
         </p>
         {!session && <StationSetup client={client} operation={operation} />}
       </div>

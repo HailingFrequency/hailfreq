@@ -1,12 +1,16 @@
 import { safeStorage, app } from "electron";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 
-interface StoredCredentials {
-  userId: string;
-  accessToken: string;
-  deviceId: string;
-  homeserverUrl: string;
+import type { StoredCredentials } from "../shared/ipc";
+
+function requireKeyring() {
+  if (isTestMode()) return;
+  if (!safeStorage.isEncryptionAvailable() ||
+      (process.platform === "linux" && ["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend()))) {
+    throw Error("Unlock your OS keyring before opening Hailing Frequency.");
+  }
 }
 
 const SERVER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,17 +52,23 @@ export async function saveCredentials(serverId: string, creds: StoredCredentials
     await fs.writeFile(plaintextPath(serverId), JSON.stringify(creds), { mode: 0o600 });
     return;
   }
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("OS-level encryption unavailable; refusing to store tokens unencrypted.");
-  }
+  requireKeyring();
   const buf = safeStorage.encryptString(JSON.stringify(creds));
-  await fs.writeFile(encryptedPath(serverId), buf, { mode: 0o600 });
+  const destination = encryptedPath(serverId);
+  const temporary = `${destination}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temporary, buf, { mode: 0o600, flag: "wx", flush: true });
+    await fs.rename(temporary, destination);
+  } finally {
+    await fs.rm(temporary, { force: true });
+  }
 }
 
 export async function loadCredentials(serverId: string): Promise<StoredCredentials | null> {
   // Try encrypted first
   try {
     const buf = await fs.readFile(encryptedPath(serverId));
+    requireKeyring();
     const json = safeStorage.decryptString(buf);
     return JSON.parse(json) as StoredCredentials;
   } catch (err) {

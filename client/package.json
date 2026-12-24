@@ -17,6 +17,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@sapphi-red/web-noise-suppressor": "0.4.2",
     "active-win": "^8.2.0",
     "aws-sdk": "file:./stubs/empty-package",
     "electron-store": "^11.0.0",

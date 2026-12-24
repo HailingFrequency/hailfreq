@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, useCallback, type Dispatch, type SetStateAction } from "react";
 import type { BridgeConfig, FocusedAppPttSettings, ScIntegrationSettings, ServerEntry } from "@shared/types";
-import type { StoredCredentials } from "@shared/ipc";
+import { DeviceError, validateDevice } from "./matrix/deviceStore";
 import type { ClientHandle } from "./matrix/client";
 import { startClient, changePassword } from "./matrix/client";
 import { subscribeToVerificationRequests, availableMethods } from "./matrix/verification";
@@ -60,6 +60,8 @@ interface ServerInstance {
   screen:
     | { kind: "loading" }
     | { kind: "login" }
+    | { kind: "locked"; message: string }
+    | { kind: "save-failed" }
     | { kind: "encryption-setup"; password: string | null }
     | { kind: "restore-from-recovery" }
     | { kind: "home" };
@@ -179,47 +181,43 @@ function wireShareEngineEvents(
   });
 }
 
+// The protected envelope is authoritative. A failed settings write must not
+// strand a saved device mid-setup; a subsequent restore retries stale metadata.
+async function cacheIdentity(serverId: string, { userId, lastLoginMethod }: Pick<ServerEntry, "userId" | "lastLoginMethod">) {
+  await window.hailfreq.invoke("servers:update", {
+    serverId, patch: { userId, lastLoginMethod },
+  }).catch(() => undefined);
+}
+
 /**
  * Probe stored credentials and start the Matrix client if valid.
- * Routes to "home" on success, "login" on failure/expiry.
+ * Never discard the only copy of the storage key on a network or keyring error.
  */
 async function initServer(
   entry: ServerEntry,
   audioDevices: { inputDeviceId?: string; outputDeviceId?: string },
 ): Promise<ServerInstance> {
-  const stored = await window.hailfreq.invoke("tokens:load", { serverId: entry.id });
-  if (stored) {
-    try {
-      const ok = await validateAccessToken(stored.homeserverUrl, stored.accessToken);
-      if (ok) {
-        const handle = await startClient({
-          userId: stored.userId,
-          accessToken: stored.accessToken,
-          deviceId: stored.deviceId,
-          homeserverUrl: stored.homeserverUrl,
-        });
-        const voiceEngine = new VoiceEngine(handle.client);
-        void voiceEngine.setAudioDevices(audioDevices);
-        const shareEngine = new ShareEngine(voiceEngine);
-        return { entry, handle, voiceEngine, shareEngine, screen: { kind: "home" }, unreadCount: 0, crewBoardingToasts: [], activeShares: [], localShare: null };
-      }
-    } catch {
-      // Token expired, homeserver unreachable, or crypto init failed — fall through to login
-    }
-    // Clear stale/invalid credentials
-    await window.hailfreq.invoke("tokens:clear", { serverId: entry.id });
-  }
-  return { entry, screen: { kind: "login" }, unreadCount: 0, crewBoardingToasts: [], activeShares: [], localShare: null };
-}
-
-async function validateAccessToken(homeserverUrl: string, accessToken: string): Promise<boolean> {
+  const base = { entry, unreadCount: 0, crewBoardingToasts: [], activeShares: [], localShare: null };
+  let handle: ClientHandle | undefined;
   try {
-    const r = await fetch(`${homeserverUrl}/_matrix/client/v3/account/whoami`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    return r.ok;
-  } catch {
-    return false;
+    const stored = await window.hailfreq.invoke("tokens:load", { serverId: entry.id });
+    if (!stored) return { ...base, screen: { kind: "login" } };
+    const lastLoginMethod = stored.lastLoginMethod ?? (stored.userId === entry.userId ? entry.lastLoginMethod : "");
+    if (entry.userId !== stored.userId || entry.lastLoginMethod !== lastLoginMethod) {
+      base.entry = { ...entry, userId: stored.userId, lastLoginMethod };
+      await cacheIdentity(entry.id, base.entry);
+    }
+    await validateDevice(stored);
+    handle = await startClient(stored);
+    const voiceEngine = new VoiceEngine(handle.client);
+    void voiceEngine.setAudioDevices(audioDevices);
+    const shareEngine = new ShareEngine(voiceEngine);
+    return { ...base, handle, voiceEngine, shareEngine, screen: { kind: "home" } };
+  } catch (err) {
+    await handle?.shutdown();
+    const message = err instanceof DeviceError ? err.message :
+      "Could not open your saved device. Check your connection, unlock your keyring and close any other instance.";
+    return { ...base, screen: { kind: "locked", message } };
   }
 }
 
@@ -245,6 +243,11 @@ export function AppState() {
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  // Retain ownership across the gap between setState and the render that
+  // exposes a new or restored handle. Removal claims the pending result synchronously.
+  const deviceTasks = useRef(new Map<string, Promise<ServerInstance> | "removing">());
+  const mounted = useRef(false);
+
   /**
    * Single global BridgeEngine instance (bridges span servers, not per-server).
    * Created once on mount; shut down on unmount.
@@ -253,7 +256,13 @@ export function AppState() {
 
   // Boot: load settings, initialise one ServerInstance per configured server.
   useEffect(() => {
+    mounted.current = true;
     let cancelled = false;
+    function stop(srv: ServerInstance) {
+      srv.shareEngine?.shutdown();
+      void srv.voiceEngine?.shutdown().catch(() => undefined);
+      void srv.handle?.shutdown().catch(() => undefined);
+    }
 
     void (async () => {
       const settings = await window.hailfreq.invoke("settings:get");
@@ -266,7 +275,11 @@ export function AppState() {
       const servers = new Map<string, ServerInstance>();
       for (const entry of settings.servers) {
         const instance = await initServer(entry, audioDevices);
-        if (cancelled) return;
+        if (cancelled) {
+          servers.forEach(stop);
+          stop(instance);
+          return;
+        }
         // Wire ShareEngine events so active shares mirror into React state.
         // setState is stable across renders; the closures capture entry.id once.
         if (instance.shareEngine) {
@@ -287,16 +300,24 @@ export function AppState() {
     // Best-effort shutdown of all resources when the component unmounts.
     return () => {
       cancelled = true;
-      setState((s) => {
-        s.servers.forEach((srv) => {
-          srv.shareEngine?.shutdown();
-          void srv.handle?.shutdown().catch(() => undefined);
-          void srv.voiceEngine?.shutdown().catch(() => undefined);
-        });
-        return s;
-      });
+      mounted.current = false;
+      for (const [id, srv] of stateRef.current.servers) {
+        const task = deviceTasks.current.get(id);
+        if (task === "removing") continue; // Removal already owns teardown.
+        if (task && !srv.handle) void task.then(stop).catch(() => undefined);
+        else stop(srv);
+      }
+      deviceTasks.current.clear();
     };
   }, []);
+
+  useEffect(() => {
+    for (const [id, task] of deviceTasks.current) {
+      if (task === "removing" ? !state.servers.has(id) : state.servers.get(id)?.handle) {
+        deviceTasks.current.delete(id);
+      }
+    }
+  }, [state.servers]);
 
   // -------------------------------------------------------------------------
   // BridgeEngine lifecycle
@@ -711,33 +732,41 @@ export function AppState() {
   const makeLoginHandler = useCallback(
     (serverId: string) =>
       async (creds: Credentials, password: string | null) => {
-        const storedCreds: StoredCredentials = {
-          userId: creds.userId,
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          homeserverUrl: creds.homeserverUrl,
-        };
-
-        await window.hailfreq.invoke("tokens:save", {
-          serverId,
-          credentials: storedCreds,
+        const current = stateRef.current.servers.get(serverId);
+        if (!mounted.current || current?.screen.kind !== "login" || deviceTasks.current.has(serverId)) return;
+        const lastLoginMethod = password !== null ? "local" : "citizenid";
+        const login = startClient(creds, async credentials => {
+          await window.hailfreq.invoke("tokens:save", {
+            serverId, credentials: { ...credentials, setupPending: true, lastLoginMethod },
+          });
+          await cacheIdentity(serverId, { userId: credentials.userId, lastLoginMethod });
+        }).then(async handle => {
+          // Teardown can take ownership while the keyring or Matrix is busy.
+          if (!mounted.current || deviceTasks.current.get(serverId) === "removing") {
+            return { ...current, handle };
+          }
+          let voiceEngine: VoiceEngine | undefined;
+          try {
+            voiceEngine = new VoiceEngine(handle.client);
+            void voiceEngine.setAudioDevices({
+              inputDeviceId: stateRef.current.inputDeviceId,
+              outputDeviceId: stateRef.current.outputDeviceId,
+            });
+            const shareEngine = new ShareEngine(voiceEngine);
+            wireShareEngineEvents(shareEngine, serverId, setState);
+            return { ...current, handle, voiceEngine, shareEngine };
+          } catch (error) {
+            await voiceEngine?.shutdown().catch(() => undefined);
+            await handle.shutdown();
+            throw error;
+          }
         });
-        await window.hailfreq.invoke("servers:update", {
-          serverId,
-          patch: {
-            userId: creds.userId,
-            lastLoginMethod: password !== null ? "local" : "citizenid",
-          },
+        deviceTasks.current.set(serverId, login);
+        const { handle, voiceEngine, shareEngine } = await login.catch(error => {
+          if (deviceTasks.current.get(serverId) === login) deviceTasks.current.delete(serverId);
+          throw error;
         });
-
-        const handle = await startClient(creds);
-        const voiceEngine = new VoiceEngine(handle.client);
-        void voiceEngine.setAudioDevices({
-          inputDeviceId: stateRef.current.inputDeviceId,
-          outputDeviceId: stateRef.current.outputDeviceId,
-        });
-        const shareEngine = new ShareEngine(voiceEngine);
-        wireShareEngineEvents(shareEngine, serverId, setState);
+        if (deviceTasks.current.get(serverId) !== login) return;
 
         setState((s) =>
           patchServer(s, serverId, {
@@ -747,9 +776,9 @@ export function AppState() {
             activeShares: [],
             localShare: null,
             entry: {
-              ...s.servers.get(serverId)!.entry,
+              ...(s.servers.get(serverId)?.entry ?? current.entry),
               userId: creds.userId,
-              lastLoginMethod: password !== null ? "local" : "citizenid",
+              lastLoginMethod,
             },
             screen: { kind: "encryption-setup", password },
           }),
@@ -759,8 +788,21 @@ export function AppState() {
   );
 
   const makeEncryptionDoneHandler = useCallback(
-    (serverId: string) => () => {
-      setState((s) => patchServer(s, serverId, { screen: { kind: "home" } }));
+    (serverId: string, handle?: ClientHandle) => async () => {
+      const current = () => handle && stateRef.current.servers.get(serverId)?.handle === handle;
+      if (!handle || !current()) return;
+      try {
+        const record = await window.hailfreq.invoke("tokens:load", { serverId });
+        if (!current()) return;
+        if (!record?.localDevice || record.deviceId !== handle.client.getDeviceId() ||
+            record.userId !== handle.client.getUserId()) throw Error("Device changed");
+        await window.hailfreq.invoke("tokens:save", {
+          serverId, credentials: { ...record, setupPending: false },
+        });
+        if (current()) setState(s => patchServer(s, serverId, { screen: { kind: "home" } }));
+      } catch {
+        if (current()) setState(s => patchServer(s, serverId, { screen: { kind: "save-failed" } }));
+      }
     },
     [],
   );
@@ -770,13 +812,6 @@ export function AppState() {
       setState((s) =>
         patchServer(s, serverId, { screen: { kind: "restore-from-recovery" } }),
       );
-    },
-    [],
-  );
-
-  const makeRestoredHandler = useCallback(
-    (serverId: string) => () => {
-      setState((s) => patchServer(s, serverId, { screen: { kind: "home" } }));
     },
     [],
   );
@@ -809,8 +844,8 @@ export function AppState() {
     ) =>
       async () => {
         shareEngine?.shutdown();
-        await handle?.shutdown();
         await voiceEngine?.shutdown().catch(() => undefined);
+        await handle?.shutdown(true);
         await window.hailfreq.invoke("tokens:clear", { serverId });
         await window.hailfreq.invoke("servers:update", {
           serverId,
@@ -837,8 +872,10 @@ export function AppState() {
 
   const handleRemoveServer = useCallback(
     async (serverId: string) => {
-      const instance = state.servers.get(serverId);
-      if (!instance) return;
+      const current = stateRef.current.servers.get(serverId);
+      const pending = deviceTasks.current.get(serverId);
+      if (!current || pending === "removing") return;
+      deviceTasks.current.set(serverId, "removing");
 
       // Stop the SC integration first (creation order: handle → engine → integration;
       // teardown order: integration → engine → handle).
@@ -851,11 +888,22 @@ export function AppState() {
       }
 
       // Teardown order (reverse of creation): shareEngine → voiceEngine → handle
-      instance.shareEngine?.shutdown();
-      await instance.handle?.shutdown();
-      await instance.voiceEngine?.shutdown().catch(() => undefined);
-      await window.hailfreq.invoke("tokens:clear", { serverId });
-      await window.hailfreq.invoke("servers:remove", { serverId });
+      try {
+        // A rejected login owns its startup cleanup, not removal of the server.
+        const instance = pending ? await pending.catch(() => current) : current;
+        instance.shareEngine?.shutdown();
+        await instance.voiceEngine?.shutdown().catch(() => undefined);
+        await instance.handle?.shutdown(true);
+        await window.hailfreq.invoke("tokens:clear", { serverId });
+        await window.hailfreq.invoke("servers:remove", { serverId });
+      } catch (error) {
+        deviceTasks.current.delete(serverId);
+        if (pending) setState(s => patchServer(s, serverId, {
+          handle: undefined, voiceEngine: undefined, shareEngine: undefined,
+          screen: { kind: "locked", message: "Could not remove this server. Retry when available." },
+        }));
+        throw error;
+      }
 
       // Update local state: remove server from map
       setState((s) => {
@@ -881,7 +929,7 @@ export function AppState() {
         };
       });
     },
-    [state.servers],
+    [],
   );
 
   const handleRenameServer = useCallback(
@@ -1186,10 +1234,33 @@ export function AppState() {
         ) : activeInstance ? (
           <ActiveServerView
             instance={activeInstance}
+            onUnlock={async (replace) => {
+              const { entry } = activeInstance;
+              if (deviceTasks.current.has(entry.id) || stateRef.current.servers.get(entry.id)?.screen.kind !== "locked") return;
+              if (replace) {
+                setState(s => patchServer(s, entry.id, { screen: { kind: "login" } }));
+                return;
+              }
+              setState(s => patchServer(s, entry.id, { screen: { kind: "loading" } }));
+              const retry = initServer(entry, stateRef.current);
+              deviceTasks.current.set(entry.id, retry);
+              const next = await retry;
+              if (deviceTasks.current.get(entry.id) !== retry) return;
+              if (!next.handle) deviceTasks.current.delete(entry.id);
+              if (next.shareEngine) wireShareEngineEvents(next.shareEngine, entry.id, setState);
+              setState(s => patchServer(s, entry.id, {
+                ...next,
+                entry: {
+                  ...(s.servers.get(entry.id)?.entry ?? entry),
+                  userId: next.entry.userId,
+                  lastLoginMethod: next.entry.lastLoginMethod,
+                },
+              }));
+            }}
             onLoggedIn={makeLoginHandler(activeInstance.entry.id)}
-            onEncryptionDone={makeEncryptionDoneHandler(activeInstance.entry.id)}
+            onEncryptionDone={makeEncryptionDoneHandler(activeInstance.entry.id, activeInstance.handle)}
             onNeedsExistingRecovery={makeNeedsExistingRecoveryHandler(activeInstance.entry.id)}
-            onRestored={makeRestoredHandler(activeInstance.entry.id)}
+            onRestored={makeEncryptionDoneHandler(activeInstance.entry.id, activeInstance.handle)}
             onLogout={makeLogoutHandler(activeInstance.entry.id, activeInstance.handle, activeInstance.voiceEngine, activeInstance.shareEngine)}
             onVerificationDone={makeVerificationDoneHandler(activeInstance.entry.id)}
             onVerificationMethodChosen={makeVerificationMethodChosenHandler(activeInstance.entry.id)}
@@ -1215,6 +1286,7 @@ export function AppState() {
 // ---------------------------------------------------------------------------
 
 interface ActiveServerViewProps {
+  onUnlock: (replace: boolean) => Promise<void>;
   instance: ServerInstance;
   onLoggedIn: (creds: Credentials, password: string | null) => Promise<void>;
   onEncryptionDone: () => void;
@@ -1235,6 +1307,7 @@ interface ActiveServerViewProps {
 }
 
 function ActiveServerView({
+  onUnlock,
   instance,
   onLoggedIn,
   onEncryptionDone,
@@ -1321,6 +1394,23 @@ function ActiveServerView({
     case "loading":
       return <Centered>Loading…</Centered>;
 
+    case "save-failed":
+      return (
+        <div className="mx-auto flex h-full max-w-md flex-col justify-center gap-4 p-6">
+          <p role="alert">Could not save device setup. Check your keyring and disk space, then retry before closing.</p>
+          <button className="underline" onClick={onEncryptionDone}>Retry saving</button>
+        </div>
+      );
+    case "locked":
+      return (
+        <div className="mx-auto flex h-full max-w-md flex-col justify-center gap-4 p-6">
+          <h1 className="text-xl font-semibold">Saved device unavailable</h1>
+          <p role="alert">{screen.message}</p>
+          <button className="rounded bg-slate-700 p-2" onClick={() => void onUnlock(false)}>Retry saved device</button>
+          <p className="text-sm text-slate-300">Signing in again replaces this saved session. Have your Matrix recovery key ready for encrypted history.</p>
+          <button className="underline" onClick={() => void onUnlock(true)}>Sign in again</button>
+        </div>
+      );
     case "login":
       return (
         <Login

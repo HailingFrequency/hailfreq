@@ -1,10 +1,12 @@
 import { AutoDiscovery, AutoDiscoveryAction, createClient, MatrixClient } from "matrix-js-sdk";
 import type { ISSOFlow } from "matrix-js-sdk/lib/@types/auth";
 import type { Credentials } from "./types";
+import type { StoredCredentials } from "@shared/ipc";
+import { devicePrefix, claimDevice } from "./deviceStore";
 
 export interface ClientHandle {
   client: MatrixClient;
-  shutdown(): Promise<void>;
+  shutdown(logout?: boolean): Promise<void>;
 }
 
 /**
@@ -41,48 +43,77 @@ export async function resolveHomeserverUrl(serverUrl: string): Promise<string> {
   }
 }
 
-/**
- * Create and start a matrix-js-sdk client from cached credentials.
- * Caller is responsible for calling `shutdown()` on logout / unmount.
- */
-export async function startClient(creds: Credentials): Promise<ClientHandle> {
-  // Provide cryptoCallbacks at construction time so both `client.cryptoCallbacks`
-  // and the internal `ServerSideSecretStorageImpl` share the same object reference.
-  // We start with a no-op getSecretStorageKey (returns null = no existing key).
-  // The restore-from-recovery-key flow will replace this callback when needed.
-  const cryptoCallbacks = {
-    getSecretStorageKey: async () => null as null,
-  };
-
-  const client = createClient({
-    baseUrl: creds.homeserverUrl,
-    userId: creds.userId,
-    accessToken: creds.accessToken,
-    deviceId: creds.deviceId,
-    cryptoCallbacks,
-  });
-
-  // Each server's MatrixClient needs its own isolated crypto store.
-  // The matrix-js-sdk rust crypto backend uses a fixed IDB prefix ("matrix-js-sdk")
-  // for ALL clients in the same renderer process, meaning clients would share
-  // and conflict with each other's crypto state.
-  //
-  // Workaround: disable IndexedDB persistence entirely (useIndexedDB: false).
-  // Each client then uses a fresh in-memory store. Sessions are not persisted
-  // across app restarts, so users must complete encryption setup on each launch.
-  //
-  // TODO: Replace this with a per-server storePrefix when matrix-js-sdk exposes
-  // that option at the public API level (tracked upstream).
-  await client.initRustCrypto({ useIndexedDB: false });
-  await client.startClient({ initialSyncLimit: 10 });
-
-  return {
-    client,
-    async shutdown() {
-      client.stopClient();
-      await client.logout(true).catch(() => undefined);
-    },
-  };
+/** A fresh login must persist its new device before starting sync. A restart
+ * must recover the original device instead, never manufacture a replacement. */
+export async function startClient(
+  creds: Credentials,
+  save?: (record: StoredCredentials) => Promise<void>,
+): Promise<ClientHandle> {
+  const device = (creds as StoredCredentials).localDevice;
+  if (!device && !save) throw Error("This session requires a fresh sign-in.");
+  const prefix = await devicePrefix(creds);
+  const release = await claimDevice(prefix);
+  let client: MatrixClient | undefined;
+  let unsavedStores = false;
+  try {
+    const names = new Set((await indexedDB.databases()).map(db => db.name));
+    for (const suffix of ["::matrix-sdk-crypto", "::matrix-sdk-crypto-meta"]) {
+      if (names.has(prefix + suffix) !== !!device) {
+        throw Error("Local encryption store unavailable or already in use.");
+      }
+    }
+    const storageKey = device
+      ? Uint8Array.from(atob(device.key), ch => ch.charCodeAt(0))
+      : crypto.getRandomValues(new Uint8Array(32));
+    if (storageKey.length !== 32) throw Error("Invalid local encryption key.");
+    const active = client = createClient({
+      baseUrl: creds.homeserverUrl,
+      userId: creds.userId,
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      cryptoCallbacks: { getSecretStorageKey: async () => null },
+    });
+    try {
+      // Both stores were absent under this lock on fresh login. Even a failed init can create one.
+      unsavedStores = !device;
+      await active.initRustCrypto({ useIndexedDB: true, cryptoDatabasePrefix: prefix, storageKey });
+      const { ed25519 } = await active.getCrypto()!.getOwnDeviceKeys();
+      if (device) {
+        if (device.fingerprint !== ed25519) throw Error("Local Matrix device changed.");
+      } else {
+        await save!({ ...creds, localDevice: { key: btoa(String.fromCharCode(...storageKey)), fingerprint: ed25519 } });
+        unsavedStores = false;
+      }
+    } finally {
+      storageKey.fill(0);
+    }
+    await active.startClient({ initialSyncLimit: 10 });
+    let stopped = false;
+    return {
+      client: active,
+      async shutdown(logout = false) {
+        if (stopped) return;
+        stopped = true;
+        try {
+          active.stopClient();
+          if (logout) {
+            await active.logout(true).catch(() => undefined);
+            await active.clearStores({ cryptoDatabasePrefix: prefix });
+          }
+        } finally {
+          release();
+        }
+      },
+    };
+  } catch (error) {
+    try {
+      client?.stopClient();
+      if (unsavedStores) await client?.clearStores({ cryptoDatabasePrefix: prefix });
+    } finally {
+      release();
+    }
+    throw error;
+  }
 }
 
 /**

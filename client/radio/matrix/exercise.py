@@ -7,6 +7,7 @@ import secrets
 import socket
 import subprocess as sp
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -124,25 +125,31 @@ def run(url):
         "Matrix: three registered accounts joined organization and operation",
         flush=True,
     )
-    with sync_playwright() as pw:
+    with (
+        tempfile.TemporaryDirectory(prefix="hf-profile-") as profile,
+        sync_playwright() as pw,
+    ):
         executable = max(
             (Path.home() / ".cache/ms-playwright").glob(
                 "chromium_headless_shell-*/chrome-*/chrome-headless-shell"
             )
         )
-        b = pw.chromium.launch(
-            executable_path=str(executable),
-            args=[
+        options = {
+            "executable_path": str(executable),
+            "args": [
                 "--disable-background-timer-throttling",
                 "--use-fake-ui-for-media-stream",
                 "--mute-audio",
                 "--use-fake-device-for-media-stream",
             ],
-        )
-        pages = []
-        for user in users:
-            page = b.new_page()
-            pages.append(page)
+        }
+        b = pw.chromium.launch(**options)
+
+        def new_pilot():
+            context = pw.chromium.launch_persistent_context(profile, **options)
+            return context.pages[0] if context.pages else context.new_page()
+
+        def open_lab(page):
             page.set_default_timeout(10000)
             page.on("pageerror", lambda err: print("browser error", type(err).__name__))
             page.route(
@@ -159,6 +166,10 @@ def run(url):
             )
             page.goto(app)
             page.wait_for_function("!!window.boot")
+
+        pages = [b.new_page(), new_pilot(), b.new_page()]
+        for page, user in zip(pages, users, strict=True):
+            open_lab(page)
             page.evaluate(
                 "o=>boot(o)",
                 {
@@ -210,10 +221,12 @@ def run(url):
         for i, user in enumerate(ids):
             cap.get_by_label("Ship for " + user).fill("Flag" if i == 0 else "Escort")
             field = cap.get_by_label("Circuit for " + user)
-            field.fill(flag if i == 0 else crew)
             if i == 1:
+                field.fill(crew)
                 field.locator("..").get_by_role("checkbox").check()
-        cap.get_by_placeholder("Orders room ID (optional)").fill(orders)
+        click(cap, "Use " + crew + " for remaining Escort crew")
+        cap.get_by_label("Choose crew room", exact=True).select_option(flag)
+        cap.get_by_label("Choose orders room", exact=True).select_option(orders)
         click(cap, "Activate roster")
         cap.get_by_text("Roster activated.", exact=False).wait_for()
         state = call("rooms/" + op + "/state/org.hailfreq.roster", account=users[0])
@@ -233,15 +246,43 @@ def run(url):
         for page, label in [(cap, "crew"), (pilot, "crew"), (cap, "orders")]:
             click(page, "Issue new " + label + " key")
             status(page, "Key sent")
-        for page in pages:
-            page.wait_for_function(
-                "async id=>(await encrypted(id)).every(Boolean)",
-                arg=op,
-                polling=1200,
-                timeout=20000,
-            )
+
+        def require_keys(page, count):
+            # A Promise is truthy even if it resolves to false. Check the actual
+            # result in Python before destroying the renderer or claiming success.
+            page.evaluate("id=>awaitKeys(id)", op)
+            if page.evaluate("id=>encrypted(id)", op) != [True] * count:
+                raise RuntimeError("Missing decrypted circuit key")
+
+        for page, count in zip(pages, (2, 2, 1), strict=True):
+            require_keys(page, count)
         print(
             "Distribution: all three Matrix clients decrypted their scoped keys",
+            flush=True,
+        )
+        # Close the pilot browser process. Only its test credential envelope and disk profile survive.
+        saved = pilot.evaluate("saved")
+        before = pilot.evaluate("fingerprint()")
+
+        pilot.context.close()
+        pages[1] = pilot = new_pilot()
+        open_lab(pilot)
+        pilot.evaluate("o=>boot(o)", saved)
+        if before != pilot.evaluate("fingerprint()"):
+            raise RuntimeError("Matrix device fingerprint changed on reload")
+        pilot.wait_for_function("id=>ready(id,3)", arg=op)
+        # A fast restart can replay a cached first /sync. Wait for the actual circuits.
+        pilot.wait_for_function(
+            "ids=>ids.every(id=>ready(id,2))", arg=[crew, orders], timeout=30000
+        )
+        require_keys(pilot, 2)
+        pilot.evaluate("id=>start(id)", op)
+        click(pilot, "Check assignment")
+        status(pilot, "Assignment verified")
+        if pilot.evaluate("live() || capturing()"):
+            raise RuntimeError("Microphone active on restart")
+        print(
+            "Cold restart: same device, crew + orders decrypted, microphone off",
             flush=True,
         )
         for page in pages:
@@ -295,19 +336,68 @@ def run(url):
             lambda res: res.url.endswith("/station") and res.request.method == "POST"
         ) as denied:
             click(gunner, "Check assignment")
-        assert denied.value.status == 403
+        if denied.value.status != 403:
+            raise RuntimeError("Expected explicit denial after organization exit")
         status(gunner, "No station")
         print("Membership: held PTT stopped and former member denied", flush=True)
+        # A smaller approved crew gets a new generation, never the old media key.
+        call("rooms/" + crew + "/leave", {}, users[2])
+        pilot.wait_for_function("id=>ready(id,1)", arg=crew)
+        state["entries"] = [row for row in state["entries"] if row["userId"] != ids[2]]
+        call("rooms/" + op + "/state/org.hailfreq.roster", state, users[0], "PUT")
+        for page in (cap, pilot):
+            status(page, "microphone off")
+            click(page, "Check assignment")
+            status(page, "Assignment verified")
+            if page.evaluate("id=>encrypted(id)", op) != [False, False]:
+                raise RuntimeError("Previous generation accepted")
+        for page in (cap, pilot):
+            click(page, "Join muted")
+            status(page, "Connected · encrypted")
+            if page.evaluate("live() || capturing()"):
+                raise RuntimeError("Rotated station reused a microphone")
+        require_keys(pilot, 2)
+        print(
+            "Rotation: reduced roster rejected old keys; leads rekeyed on muted join",
+            flush=True,
+        )
+        click(pilot, "Leave")
+        status(pilot, "Disconnected")
+        pilot.evaluate("id=>idleParticipant(id)", op)
+        if not pilot.evaluate("idleConnected()"):
+            raise RuntimeError("Idle participant not connected")
+        call("rooms/" + org + "/leave", {}, users[1])
+        pilot.wait_for_function("removed && !idleConnected()", timeout=20000)
+        print(
+            "Eviction: LiveKit removed an idle participant after organization exit",
+            flush=True,
+        )
+        if not pilot.evaluate("duplicateBlocked()"):
+            raise RuntimeError("Concurrent device writer accepted")
+        if pilot.evaluate(
+            "Promise.race([logoutDevice(), new Promise(r=>setTimeout(()=>r(true),5000))])"
+        ):
+            raise RuntimeError("Local Matrix stores not cleared on logout")
+        print(
+            "Device: duplicate writer blocked; logout removed both databases",
+            flush=True,
+        )
+        pilot.context.close()
         b.close()
 
 
-if __name__ == "__main__":
+def require_isolation():
     if (
         not __debug__
         or sp.check_output(["ip", "route", "show", "default"])
         or {name for _, name in socket.if_nameindex()} != {"lo", "hf0"}
     ):
         raise SystemExit("Use the isolated test launcher with assertions enabled")
+
+
+@contextlib.contextmanager
+def station_services(url, node="node", tls=None):
+    require_isolation()
     secret = secrets.token_hex(32)
     api_key = "lab" + secrets.token_hex(8)
     config = f"""port: 7880
@@ -323,19 +413,28 @@ logging:
   level: error
 """
     with (
-        homeserver() as url,
         service(
             [root / "client/radio/build/livekit-server"], 7880, LIVEKIT_CONFIG=config
         ),
         service(
-            ["node", root / "server/livekit-auth/dist/index.js"],
+            [node, root / "server/livekit-auth/dist/index.js"],
             8088,
             SYNAPSE_URL=url,
-            LIVEKIT_URL="ws://127.0.0.1:7880",
+            LIVEKIT_URL="wss://127.0.0.1:7884" if tls else "ws://127.0.0.1:7880",
+            **({"NODE_EXTRA_CA_CERTS": str(tls / "root.crt")} if tls else {}),
             LIVEKIT_API_KEY=api_key,
             LIVEKIT_API_SECRET=secret,
             BIND_ADDRESS="127.0.0.1",
         ),
+    ):
+        yield
+
+
+if __name__ == "__main__":
+    require_isolation()
+    with (
+        homeserver() as url,
+        station_services(url),
         http.server.ThreadingHTTPServer(
             ("127.0.0.1", 0),
             functools.partial(Quiet, directory=here.parent / "build/matrix"),

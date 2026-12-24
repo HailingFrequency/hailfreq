@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { StationGuard } from "./guard.js";
 import { authorizeStation, Denied, issueStation, validId } from "./station.js";
 import express, { type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
@@ -37,6 +38,10 @@ const app = express();
 // real client IP (X-Forwarded-For) rather than the proxy's.
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "32kb" }));
+// The default Express handler logs JSON syntax errors including body excerpts.
+app.use((error: { status?: number }, _req: Request, res: Response, _next: express.NextFunction) => {
+  res.status(error.status ?? 400).json({ error: "Invalid request body" });
+});
 
 // CORS (H4): the previous hardcoded wildcard let any origin read /token and
 // /kick responses. It's now configurable via LK_AUTH_CORS_ORIGIN. NOTE: the
@@ -75,6 +80,34 @@ const kickLimiter = rateLimit({
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
+const guard = new StationGuard(roomService);
+setInterval(() => {
+  guard.revalidate().catch(() => console.warn("Station revalidation failed"));
+}, 5000).unref();
+setInterval(() => {
+  guard.sweep().then(failures => {
+    if (failures) console.warn("Station sweep: failed LiveKit requests:", failures);
+  }).catch(() => console.warn("Station sweep failed"));
+}, 3000).unref();
+
+async function resolveStation(matrixAccessToken: string, operationId: string) {
+  const signal = AbortSignal.timeout(8000);
+  async function get(path: string) {
+    const response = await fetch(`${SYNAPSE_URL}/_matrix/client/v3/${path}`, {
+      headers: { Authorization: `Bearer ${matrixAccessToken}` }, signal, redirect: "error",
+    });
+    if ([401,403,404].includes(response.status)) throw new Denied();
+    if (!response.ok) throw Error("Matrix service unavailable");
+    return response.json();
+  }
+  const [{ user_id }, { joined_rooms }] = await Promise.all([get("account/whoami"), get("joined_rooms")]);
+  // /state by itself can return a historical snapshot for a former member.
+  return authorizeStation(user_id, operationId, async id => {
+    if (!Array.isArray(joined_rooms) || !joined_rooms.includes(id)) throw new Denied();
+    return get(`rooms/${encodeURIComponent(id)}/state`);
+  });
+}
+
 // The client supplies only the selected operation. Resolve the identity, roster,
 // current memberships and route permissions independently on every refresh.
 const stationLimiter = rateLimit({ windowMs: 60_000, limit: 120, legacyHeaders: false });
@@ -85,23 +118,13 @@ app.post("/station", stationLimiter, async (req, res) => {
       !validId(operationId, "!")) {
     return res.status(400).json({ error: "Matrix session and operation required" });
   }
-  const signal = AbortSignal.timeout(8000);
-  async function get(path: string) {
-    const response = await fetch(`${SYNAPSE_URL}/_matrix/client/v3/${path}`, {
-      headers: { Authorization: `Bearer ${matrixAccessToken}` }, signal, redirect: "error",
-    });
-    if ([401,403,404].includes(response.status)) throw new Denied();
-    if (!response.ok) throw Error("Matrix service unavailable");
-    return response.json();
-  }
+  // Bind just these two strings, not the whole request/response or signed JWTs.
+  const check = resolveStation.bind(null, matrixAccessToken, operationId);
   try {
-    const [{ user_id }, { joined_rooms }] = await Promise.all([get("account/whoami"), get("joined_rooms")]);
-    // /state by itself can return a historical snapshot for a former member.
-    const plan = await authorizeStation(user_id, operationId, async id => {
-      if (!Array.isArray(joined_rooms) || !joined_rooms.includes(id)) throw new Denied();
-      return get(`rooms/${encodeURIComponent(id)}/state`);
-    });
-    return res.json({ ...await issueStation(plan,LIVEKIT_API_KEY,LIVEKIT_API_SECRET), url:LIVEKIT_URL });
+    const plan = await check();
+    const station = await issueStation(plan, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
+    guard.track(plan, check);
+    return res.json({ ...station, url: LIVEKIT_URL });
   } catch (error) {
     return res.status(error instanceof Denied ? 403 : 503).json({ error: "Station not available" });
   }
@@ -167,8 +190,8 @@ app.post("/token", tokenLimiter, async (req: Request, res: Response) => {
 
     const token = await at.toJwt();
     return res.json({ token, url: LIVEKIT_URL });
-  } catch (err) {
-    console.error("token mint failed:", err);
+  } catch {
+    console.error("token mint failed");
     return res.status(500).json({ error: "internal error" });
   }
 });
@@ -228,18 +251,14 @@ app.post("/kick", kickLimiter, async (req: Request, res: Response) => {
     }
 
     return res.json({ ok: true });
-  } catch (err) {
-    console.error("kick failed:", err);
+  } catch {
+    console.error("kick failed");
     return res.status(500).json({ error: "internal error" });
   }
 });
 
 app.listen(PORT, process.env.BIND_ADDRESS || "0.0.0.0", () => {
   console.log(`hailfreq-livekit-auth listening on :${PORT}`);
-  console.log(`  Synapse: ${SYNAPSE_URL}`);
-  console.log(`  LiveKit: ${LIVEKIT_URL}`);
-  // Validate that all required env vars are present
-  void [LIVEKIT_API_KEY, LIVEKIT_API_SECRET];
 });
 
 function mustEnv(name: string): string {

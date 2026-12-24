@@ -1,5 +1,5 @@
-import type { MatrixClient } from "matrix-js-sdk";
-import { Preset } from "matrix-js-sdk";
+import type { MatrixClient, Room } from "matrix-js-sdk";
+import { EventType, Preset } from "matrix-js-sdk";
 import { getRoster, OPERATION_EVENT, ROSTER_EVENT } from "./operations";
 
 export interface SeatInput {
@@ -8,8 +8,75 @@ export interface SeatInput {
   circuitId: string;
   orders: boolean;
 }
+export class StationSetupError extends Error {}
+
+export function circuitAudiences(rows: SeatInput[], me: string) {
+  const own = rows.find((row) => row.userId === me);
+  const crew = own?.shipId.trim()
+    ? rows.filter((row) => row.shipId === own.shipId)
+    : [];
+  const listeners = rows.filter((row) => row.userId !== me && row.orders);
+  return {
+    own,
+    crew: crew.map((row) => row.userId),
+    orders: listeners.length ? [me, ...listeners.map((row) => row.userId)] : [],
+  };
+}
+
 // Matrix room v12 uses a domainless, unpadded base64url room ID.
 const roomId = /^!(?:[\w-]{43}|[^\s/:]+:[^\s/]+)$/;
+
+function validRoomId(id: string) {
+  return typeof id === "string" && id.length <= 255 && roomId.test(id);
+}
+
+// Another ship's room is intentionally invisible to the commander. Offer to
+// copy a single unambiguous ID, never to guess one or overwrite a filled seat.
+export function remoteCrewFills(rows: SeatInput[], myShip: string) {
+  const fills = [];
+  const ships = new Map<string, SeatInput[]>();
+  for (const row of rows) {
+    if (!row.shipId.trim() || row.shipId === myShip) continue;
+    const seats = ships.get(row.shipId) ?? [];
+    seats.push(row);
+    ships.set(row.shipId, seats);
+  }
+  for (const [ship, crew] of ships) {
+    const ids = new Set(crew.map((row) => row.circuitId).filter(Boolean));
+    const [id] = ids;
+    const empty = crew.filter((row) => !row.circuitId).map((row) => row.userId);
+    if (empty.length && ids.size === 1 && validRoomId(id))
+      fills.push({ ship, id, empty });
+  }
+  return fills;
+}
+
+export function matchesCircuit(room: Room, members: string[]) {
+  const state = room.currentState;
+  if (
+    !validRoomId(room.roomId) ||
+    room.isSpaceRoom() ||
+    room.getMyMembership() !== "join" ||
+    room.getJoinedMemberCount() !== members.length ||
+    room.getInvitedMemberCount() !== 0 ||
+    state.getStateEvents(EventType.RoomEncryption, "")?.getContent()
+      .algorithm !== "m.megolm.v1.aes-sha2" ||
+    state.getStateEvents(EventType.RoomJoinRules, "")?.getContent()
+      .join_rule !== "invite" ||
+    state.getStateEvents(EventType.RoomHistoryVisibility, "")?.getContent()
+      .history_visibility !== "joined"
+  )
+    return false;
+  const joined = room.getJoinedMembers();
+  const ids = new Set(joined.map((member) => member.userId));
+  return (
+    room.getMembersWithMembership("invite").length === 0 &&
+    ids.size === members.length &&
+    members.every((id) => ids.has(id)) &&
+    joined.some((member) => member.powerLevel >= 100)
+  );
+}
+
 export async function createCircuit(
   client: MatrixClient,
   name: string,
@@ -55,7 +122,7 @@ export async function assignStations(
     !op ||
     !org ||
     !current ||
-    !roomId.test(organizationId) ||
+    !validRoomId(organizationId) ||
     operationId === organizationId ||
     current.commanderId !== me ||
     ![org, op].every(
@@ -74,12 +141,15 @@ export async function assignStations(
     throw Error("Roster cannot exceed 256 members");
   if (new Set(omitted.map((entry) => entry.userId)).size !== omitted.length)
     throw Error("Duplicate operator in pending roster");
-  const command = rows.some((e) => e.orders && e.userId !== me);
+  const { own, crew, orders } = circuitAudiences(rows, me);
+  const command = orders.length > 0;
   if (
     command &&
-    (!roomId.test(ordersId) || [organizationId, operationId].includes(ordersId))
+    (!validRoomId(ordersId) || [organizationId, operationId].includes(ordersId))
   )
-    throw Error("Choose an orders room");
+    throw new StationSetupError(
+      "Choose an orders room for the commander and listeners.",
+    );
   const entries = rows.map((row) => {
     if (
       ![org, op].every(
@@ -87,14 +157,22 @@ export async function assignStations(
       ) ||
       !row.shipId.trim() ||
       row.shipId.length > 80 ||
-      !roomId.test(row.circuitId) ||
-      [operationId, organizationId, ordersId].includes(row.circuitId) ||
+      !validRoomId(row.circuitId) ||
+      [operationId, organizationId].includes(row.circuitId) ||
+      (command && row.circuitId === ordersId)
+    )
+      throw new StationSetupError(
+        `${row.userId}: check both Space memberships, ship name (1–80 characters) and crew room ID. Use a separate room for orders.`,
+      );
+    if (
       rows.some(
         (other) =>
           (other.shipId === row.shipId) !== (other.circuitId === row.circuitId),
       )
     )
-      throw Error("Invalid crew assignment");
+      throw new StationSetupError(
+        `${row.shipId}: use the same crew room for everyone aboard and a different room for each other ship.`,
+      );
     return {
       userName: row.userId,
       role: "",
@@ -104,6 +182,28 @@ export async function assignStations(
       status: "assigned",
     };
   });
+  // Only the commander's crew and orders are visible locally. Authorization
+  // checks the current room state for each operator on the server.
+  const myRoom = own && client.getRoom(own.circuitId);
+  if (!myRoom || !matchesCircuit(myRoom, crew))
+    throw new StationSetupError(
+      "Choose a private encrypted crew room with exactly your shipmates and you. Check that all invites are accepted.",
+    );
+  for (const { shipId, circuitId } of rows) {
+    if (shipId === own.shipId) continue;
+    const membership = client.getRoom(circuitId)?.getMyMembership();
+    if (membership === "join" || membership === "invite")
+      throw new StationSetupError(
+        `${shipId}: use a separate crew room without you or an invitation for you.`,
+      );
+  }
+  if (command) {
+    const ordersRoom = client.getRoom(ordersId);
+    if (!ordersRoom || !matchesCircuit(ordersRoom, orders))
+      throw new StationSetupError(
+        "Choose a private encrypted orders room with only you and the checked listeners. Check that all invites are accepted.",
+      );
+  }
   for (const entry of omitted) {
     entries.push({
       ...entry,

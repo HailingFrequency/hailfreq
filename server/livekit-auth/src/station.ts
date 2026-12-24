@@ -201,6 +201,8 @@ export async function authorizeStation(
   return { identity, organizationId, operationId, ship: me.shipId, routes };
 }
 
+export const STATION_TTL_SECONDS = 60;
+
 export async function issueStation(
   plan: Awaited<ReturnType<typeof authorizeStation>>,
   key: string,
@@ -210,7 +212,7 @@ export async function issueStation(
     plan.routes.map(async (route) => {
       const token = new AccessToken(key, secret, {
         identity: plan.identity,
-        ttl: 60,
+        ttl: STATION_TTL_SECONDS,
       });
       token.addGrant({
         room: route.net,

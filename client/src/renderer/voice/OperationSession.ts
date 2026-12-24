@@ -1,6 +1,7 @@
 import type { MatrixClient } from "matrix-js-sdk";
 import type { VoiceEngine } from "./VoiceEngine";
 import type { ShipRadio } from "./ShipRadio";
+import { prepareFanFilter } from "../audio/fanFilter";
 import {
   type Assignment,
   type Circuit,
@@ -13,6 +14,8 @@ export class OperationSession {
   ready = false;
   closed = false;
   mic?: MediaStreamTrack;
+  private filter?: Awaited<ReturnType<typeof prepareFanFilter>>;
+  private stopFilter?: () => void;
   private request = 0;
   private readonly keys = new Map<string, string>();
   constructor(
@@ -20,6 +23,7 @@ export class OperationSession {
     readonly plan: Assignment,
     private lease: Lease,
     private radio: ShipRadio,
+    private onFilterError?: () => void,
   ) {}
 
   get tx() {
@@ -71,11 +75,30 @@ export class OperationSession {
         throw Error("Key changed");
     }
   }
-  async selectMic() {
+  async selectMic(suppressFans = false) {
     if (!this.ready || this.mic) return;
     const generation = ++this.request;
-    const [input] = (await this.lease.capture()).getAudioTracks();
-    if (!input) throw Error("No microphone");
+    if (suppressFans) {
+      const filter = await prepareFanFilter(() => {
+        if (!this.closed) {
+          this.close();
+          this.onFilterError?.();
+        }
+      });
+      if (!this.ready || generation !== this.request) {
+        filter.close();
+        return;
+      }
+      this.filter = filter;
+    }
+    let input: MediaStreamTrack;
+    try {
+      [input] = (await this.lease.capture()).getAudioTracks();
+      if (!input) throw Error("No microphone");
+    } catch (error) {
+      if (this.request === generation) this.close();
+      throw error;
+    }
     input.enabled = false;
     if (
       !this.ready ||
@@ -83,6 +106,7 @@ export class OperationSession {
       input.readyState !== "live"
     ) {
       input.stop();
+      if (generation === this.request) this.close();
       return;
     }
     this.mic = input;
@@ -104,12 +128,19 @@ export class OperationSession {
       !this.plan.routes.includes(route)
     )
       return;
-    const track = this.mic.clone();
+    const filtered = this.filter?.start(this.mic);
+    this.stopFilter = filtered?.stop;
+    const track = filtered ? filtered.track : this.mic.clone();
     track.enabled = true;
     this.lease.transmitting(route.circuitId);
     await this.radio.transmit(route.net, track);
   }
+  private stopProcessing() {
+    this.stopFilter?.();
+    this.stopFilter = undefined;
+  }
   release() {
+    this.stopProcessing();
     this.lease.transmitting(null);
     void this.radio.release().catch(() => {});
   }
@@ -119,6 +150,9 @@ export class OperationSession {
     this.ready = false;
     this.muted = true;
     this.request++;
+    this.stopProcessing();
+    this.filter?.close();
+    this.filter = undefined;
     this.mic?.stop();
     this.mic = undefined;
     void this.radio.close().catch(() => {});

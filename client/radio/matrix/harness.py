@@ -71,6 +71,8 @@ def _serve():
             }
         ],
         "database": {"name": "sqlite3", "args": {"database": "homeserver.db"}},
+        # The disposable exercise compresses two full deployments into seconds.
+        "rc_message": {"per_second": 5, "burst_count": 40},
         "enable_registration": True,
         "enable_registration_without_verification": True,
         "federation_domain_whitelist": [],

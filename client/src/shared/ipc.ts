@@ -11,6 +11,11 @@ export interface StoredCredentials {
   accessToken: string;
   deviceId: string;
   homeserverUrl: string;
+  /** Stored only inside the OS-protected credential envelope. Absent on legacy sessions. */
+  localDevice?: { key: string; fingerprint: string };
+  setupPending?: boolean;
+  /** Authoritative alongside userId if the settings cache couldn't be updated. */
+  lastLoginMethod?: "local" | "citizenid";
 }
 
 export type ScInstallSource =
