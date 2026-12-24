@@ -49,10 +49,17 @@ export interface DesktopCaptureSource {
   kind: "screen" | "window";
 }
 
+export type StationRoute = "crew" | "orders";
+export type StationBindings = Partial<Record<StationRoute, string>>;
+export type StationKeyEvent = { id: string; direction: "lost" } |
+  { id: string; direction: "down" | "up"; route: StationRoute; time: number };
+
 // Source of truth for all IPC channels. Add new channels here.
 export interface IpcChannels {
   "app:version": { args: []; result: string };
   "app:platform": { args: []; result: NodeJS.Platform };
+  "station:arm": { args: [{ id: string; bindings: StationBindings }]; result: StationBindings | null };
+  "station:disarm": { args: [string]; result: void };
   "settings:get": { args: []; result: Settings };
   "settings:setUi": { args: [Settings["ui"]]; result: Settings };
   "settings:setScInstallPath": { args: [{ path: string | undefined }]; result: void };

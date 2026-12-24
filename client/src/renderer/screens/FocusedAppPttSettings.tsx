@@ -107,8 +107,8 @@ export function FocusedAppPttSettingsContent({ focusedAppPtt, onSave, onClose }:
       {/* Wayland warning — shown when we know we are on a Wayland session */}
       {currentFocus?.isWayland && (
         <div className="rounded border border-amber-700 bg-amber-950/40 p-3 text-xs text-amber-200">
-          Wayland has no portable focused-window API. Focus gating is disabled on this session;
-          the PTT key will fire as if always permitted. X11 sessions work normally.
+          Wayland cannot identify the focused window. Ordinary voice nets skip this check.
+          Ship radio blocks global shortcuts while focus gating is enabled.
         </div>
       )}
 

@@ -1,6 +1,8 @@
 // Acceptance test only. No app imports or synthetic Matrix/LiveKit responses.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { createServer } from 'node:tls';
@@ -225,6 +227,7 @@ export async function run(stations, launch) {
   let stage = 'sign in';
   const pages = stations.map(s => s.page);
   const [cap, pilot, gunner] = pages;
+  let portal;
   try {
     for (let i = 0; i < stations.length; i++) bridges.push(await front());
     const accounts = await Promise.all(stations.map((s, i) => first(s, bridges[i])));
@@ -263,6 +266,30 @@ export async function run(stations, launch) {
       stage = `join ${stations[i].name}`;
       await join(p);
     }
+    stage = 'global PTT setup';
+    for (const p of pages) await button(p, 'Set up global PTT').waitFor({ timeout: 3000 });
+    await click(pilot, 'Set up global PTT');
+    assert.equal(await pilot.getByLabel('Global orders shortcut').count(), 0);
+    await click(pilot, 'Cancel');
+    // Replace only the desktop service, never the packaged helper, preload or media path.
+    portal = spawn('/usr/bin/python3', ['-IBu', '/portal_stub.py'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const replies = createInterface({ input: portal.stdout })[Symbol.asyncIterator]();
+    const key = line => portal.stdin.write(line + '\n');
+    const bind = async (page, routes) => {
+      await click(page, 'Set up global PTT');
+      await click(page, 'Enable global PTT');
+      await button(page, 'Disable global PTT').waitFor();
+      assert.equal((await replies.next()).value, `bound ${routes}`);
+    };
+    assert.equal((await replies.next()).value, 'ready');
+    await bind(cap, 'crew orders');
+    assert.deepEqual(await cap.locator('fieldset kbd').allTextContents(), ['F8', 'F9']);
+    key('crew down');
+    await cap.getByText('Held · muted', { exact: true }).waitFor();
+    assert.equal(await cap.evaluate(() => window.radioProbe().calls), 0);
+    key('crew up');
+    await cap.getByText('Held · muted', { exact: true }).waitFor({ state: 'hidden' });
+    console.log('Global PTT: private portal, publish-only choices and muted key check without capture');
     stage = 'monitor orders';
     const sends = () => bridges.map(b => b.counts.encrypted);
     assert.deepEqual(sends(), [2, 1, 0]);
@@ -277,6 +304,29 @@ export async function run(stations, launch) {
       await click(p, 'Use microphone');
       await click(p, 'Unmute');
     }
+    stage = 'background orders';
+    await pilot.bringToFront();
+    // Playwright emulates document focus. Ask the packaged main process instead.
+    await cap.waitForFunction(async () => !(await window.hailfreq.invoke('app:windowFocused')), null, { polling: 50 });
+    key('orders down');
+    await sound(pilot, 1);
+    key('crew down');
+    key('crew up');
+    await measure(true, false);
+    assert.equal(await gunner.evaluate(() => window.radioProbe().received), 0);
+    key('orders up');
+    await cap.waitForFunction(() => !window.radioProbe().publishing && !window.radioProbe().liveClone);
+    await sound(pilot, 0);
+    await measure(false, false);
+    stage = 'global hold loss';
+    key('orders down');
+    await sound(pilot, 1);
+    key('close');
+    await cap.getByText(/Global PTT stopped/).waitFor();
+    await cap.waitForFunction(() => !window.radioProbe().publishing && !window.radioProbe().liveClone);
+    await sound(pilot, 0);
+    await measure(false, false);
+    console.log('Global PTT: background orders decoded, competing crew key ignored, release and session loss silenced output');
     stage = 'crew and orders';
     await talk(cap, 'crew');
     await cap.mouse.up();
@@ -322,11 +372,13 @@ export async function run(stations, launch) {
     assert(await fanOption(back).isChecked());
     assert(!await fanOption(cap).isChecked());
     stage = 'restart monitor';
+
     await click(back, 'Listen to orders');
     await button(back, 'Stop listening to orders').waitFor();
     await talk(cap, 'orders');
     await sound(back, 1);
-    await talk(gunner, 'crew');
+    await bind(gunner, 'crew');
+    key('crew down');
     await sound(back, 2);
     await measure(true, true);
 
@@ -339,7 +391,7 @@ export async function run(stations, launch) {
     await organization(gunner, accounts[2].id, org);
     await status(gunner, 'Station interrupted');
     await gunner.waitForFunction(() => !window.radioProbe().capture);
-    await gunner.mouse.up();
+    key('crew up');
     const [denial] = await Promise.all([
       gunner.waitForResponse(r => r.url().endsWith('/lk-auth/station') && r.request().method() === 'POST'),
       click(gunner, 'Check assignment'),
@@ -448,6 +500,7 @@ export async function run(stations, launch) {
     }
     throw Error('Radio exercise failed');
   } finally {
+    portal?.kill();
     for (const { server } of bridges) { server.close(); server.closeAllConnections(); }
     close();
   }

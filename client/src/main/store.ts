@@ -40,13 +40,13 @@ export function migrateLegacyShape(raw: unknown): Settings {
   // Legacy detection: old shape had top-level serverUrl.
   // `servers` may be [] because conf merges defaults before we read the raw store,
   // so we also trigger when servers is an empty array alongside a non-empty serverUrl.
-  const hasLegacyUrl = typeof typed.serverUrl === "string" && typed.serverUrl !== "";
+  const serverUrl = typed.serverUrl;
   const hasNoServers = !Array.isArray(typed.servers) || typed.servers.length === 0;
-  if (hasLegacyUrl && hasNoServers) {
+  if (typeof serverUrl === "string" && serverUrl !== "" && hasNoServers) {
     const entry: ServerEntry = {
       id: randomUUID(),
-      label: deriveLabel(typed.serverUrl),
-      serverUrl: typed.serverUrl,
+      label: deriveLabel(serverUrl),
+      serverUrl,
       userId: typed.userId ?? "",
       lastLoginMethod: typed.lastLoginMethod ?? "",
       lastSyncedMs: 0,
@@ -83,7 +83,7 @@ export function migrateLegacyShape(raw: unknown): Settings {
         ...(s.scIntegration === undefined ? { scIntegration: defaultScIntegration } : {}),
       }))
     : [];
-  const settingsWithFocus = {
+  const settingsWithFocus: Settings = {
     servers,
     activeServerId: typeof typed.activeServerId === "string" ? typed.activeServerId : "",
     ui: typed.ui ? { theme: typed.ui.theme ?? "dark" } : { theme: "dark" },
@@ -110,7 +110,7 @@ export const settings = new Store<Settings>({
   // Only write back if the migration actually changed something
   const changed = JSON.stringify(current) !== JSON.stringify(migrated);
   if (changed) {
-    settings.store = migrated as unknown as Record<string, unknown>;
+    settings.store = migrated;
   }
 }
 

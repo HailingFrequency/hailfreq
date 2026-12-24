@@ -58,9 +58,9 @@ NODE
 # endpoints exist only on loopback in this private PID/network namespace.
 expected='PASS: two packaged clients, isolated profiles, preload IPC and first-run UI'
 launcher=(timeout -k 3 45 bwrap --unshare-all --clearenv)
+extra=()
 if [[ $# == 2 ]]; then
   expected='PASS: two packaged clients, real Matrix sessions and encrypted restart'
-  extra=()
   if [[ $2 == --radio ]]; then
     expected='PASS: three packaged clients, encrypted crew and orders'
     auth=server/livekit-auth
@@ -73,6 +73,13 @@ if [[ $# == 2 ]]; then
     cp "$repo/client/radio/build/livekit-server" radio/build/
     for tool in pipewire wireplumber pipewire-pulse pactl parec; do command -v "$tool" >/dev/null; done
     extra=(--ro-bind "$PWD/radio/packaged/radio.mjs" /radio.mjs --ro-bind "$PWD/radio/packaged/output.mjs" /output.mjs)
+    extra+=(--ro-bind "$PWD/radio/packaged/portal_stub.py" /portal_stub.py --setenv XDG_SESSION_TYPE wayland)
+    # D-Bus auto-activation by KWin/Electron would claim the name before the fixture.
+    service=/usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service
+    if [[ -f $service ]]; then
+      touch "$work/masked.service"
+      extra+=(--ro-bind "$work/masked.service" "$service")
+    fi
   fi
   for tool in uv unshare ip certutil; do command -v "$tool" >/dev/null; done
   py=$(uv run --offline --no-project --python 3.12 --with matrix-synapse==1.167.1 --with playwright==1.66.1 python -c 'import sys; print(sys.executable)')
@@ -80,11 +87,12 @@ if [[ $# == 2 ]]; then
   # sharing it with the nested sandbox. Never share the host network.
   launcher=(timeout -k 5 180 env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" LANG=C.UTF-8
     unshare -Urnpf --kill-child --mount-proc "$py" -I -B "$PWD/radio/packaged/synapse.py" "$(readlink /proc/self/ns/net)"
-    "$2" "$(realpath "$(command -v node)")" --uid "$(id -u)" --gid "$(id -g)" --ro-bind "$PWD/radio/packaged/login.mjs" /login.mjs "${extra[@]}")
+    "$2" "$(realpath "$(command -v node)")" --uid "$(id -u)" --gid "$(id -g)" --ro-bind "$PWD/radio/packaged/login.mjs" /login.mjs)
 fi
 "${launcher[@]}" --die-with-parent --new-session \
   --dev /dev --proc /proc --tmpfs /tmp --dir /tmp/bench --perms 0700 --dir /run/private \
   --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin \
+  "${extra[@]}" \
   --symlink usr/lib64 /lib64 --symlink usr/lib /lib \
   --ro-bind /etc/fonts /etc/fonts --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
   --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group \

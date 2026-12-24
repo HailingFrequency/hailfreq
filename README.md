@@ -125,7 +125,7 @@ Bridges are an exception: the **bridge operator** can decrypt both nets (they ho
 ## Known limitations (v0.1)
 
 - **macOS not supported** in the foreseeable future. Linux + Windows only.
-- **Wayland focused-app PTT** falls open (no portable focused-window API on Wayland). X11 sessions work normally.
+- **Wayland focused-app PTT:** ordinary voice nets cannot check window focus. Experimental [Ship radio global PTT](client/radio/matrix/README.md#push-to-talk-while-playing) uses desktop shortcuts and refuses to arm on Wayland when focus restrictions are enabled.
 - **Star Citizen destruction parser** is best-effort; the regex anchors on `<Vehicle Destruction>` / `<EntityDestroyed>` and may need refinement against real crash logs.
 - **Net bridges have no auto-failover or sequence-number dedup** — multiple operators running the same bridge cause brief audio duplicates; coordinate manually via visible status indicators.
 - **Screen sharing system audio** works on entire-screen sources only (Chromium constraint); window-specific shares are typically silent.

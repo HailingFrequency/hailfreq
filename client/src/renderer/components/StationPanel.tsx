@@ -14,6 +14,8 @@ import {
   waitForStationSync,
 } from "../voice/operationRadio";
 import { StationSetup } from "./StationSetup";
+import { StationShortcuts } from "./StationShortcuts";
+import type { StationRoute } from "../../shared/ipc";
 
 export function handleTalkPointerDown(
   e: React.PointerEvent<HTMLButtonElement>,
@@ -84,9 +86,15 @@ export function StationPanel({
   const [, refresh] = useReducer((x) => x + 1, 0);
   const current = useRef<OperationSession | null>(null);
   const preparing = useRef<Assignment | null>(null);
-  const held = useRef<number | null>(null);
+  const held = useRef<number | StationRoute | null>(null);
   const epoch = useRef(0);
   const session = current.current;
+  function releaseLocal() {
+    if (typeof held.current === "number") release();
+  }
+  function releaseGlobal(kind: StationRoute) {
+    if (held.current === kind) release();
+  }
   function release() {
     held.current = null;
     current.current?.release();
@@ -122,18 +130,19 @@ export function StationPanel({
         if (current.current === active) lost();
       }
     }, 15000);
-    window.addEventListener("blur", release);
+    window.addEventListener("blur", releaseLocal);
     window.addEventListener("offline", lost);
     window.addEventListener("pagehide", lost);
     client.on("RoomState.events" as any, changed);
     return () => {
       epoch.current++;
       preparing.current = null;
+      held.current = null;
       current.current?.close();
       current.current = null;
       clearInterval(timer);
       client.off("RoomState.events" as any, changed);
-      window.removeEventListener("blur", release);
+      window.removeEventListener("blur", releaseLocal);
       window.removeEventListener("offline", lost);
       window.removeEventListener("pagehide", lost);
     };
@@ -261,8 +270,14 @@ export function StationPanel({
       }
     }
   }
-  function press(route: Circuit, pointer: number) {
-    if (!session?.ready || held.current !== null || session.muted) return;
+  function press(route: Circuit, pointer: number | StationRoute) {
+    if (
+      current.current !== session ||
+      !session?.ready ||
+      held.current !== null ||
+      session.muted
+    )
+      return;
     held.current = pointer;
     void session.press(route).catch(() => {
       if (current.current === session)
@@ -346,7 +361,9 @@ export function StationPanel({
                     onPointerUp={(e) => {
                       if (held.current === e.pointerId) release();
                     }}
-                    onPointerCancel={release}
+                    onPointerCancel={(e) => {
+                      if (held.current === e.pointerId) release();
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === " ") {
                         e.preventDefault();
@@ -356,7 +373,7 @@ export function StationPanel({
                     onKeyUp={(e) => {
                       if (e.key === " " && held.current === -1) release();
                     }}
-                    onBlur={release}
+                    onBlur={releaseLocal}
                   >
                     Hold to talk · {route.kind}
                   </button>
@@ -437,6 +454,13 @@ export function StationPanel({
             </button>
           )}
         </div>
+        {session?.ready && (
+          <StationShortcuts
+            session={session}
+            press={press}
+            release={releaseGlobal}
+          />
+        )}
         <p className="text-xs text-slate-400">
           Join muted creates missing keys for circuits you lead. Review your
           audience first. Leaving this panel disconnects your radio. New keys

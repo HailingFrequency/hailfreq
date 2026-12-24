@@ -2,6 +2,7 @@ import { app, BrowserWindow } from "electron";
 import { pathToFileURL } from "node:url";
 import { createMainWindow } from "./window";
 import { registerIpcHandlers } from "./ipc";
+import { registerStationKeys } from "./stationShortcuts";
 import { settings } from "./store";
 import { migrateLegacyCredentials } from "./tokens";
 import { unregisterAllHolds } from "./nativeKeyListener";
@@ -20,6 +21,7 @@ app.whenReady().then(async () => {
   }
   mainWindow = createMainWindow();
 
+  registerStationKeys(() => mainWindow);
   // System tray: create after window is ready
   createTray(() => mainWindow);
 

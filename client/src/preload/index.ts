@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { IpcChannelName, IpcChannels } from "../shared/ipc";
+import type { IpcChannelName, IpcChannels, StationKeyEvent } from "../shared/ipc";
 
 const api = {
   invoke: <K extends IpcChannelName>(
@@ -10,6 +10,11 @@ const api = {
     const pressedHandler = (_event: unknown, payload: { id: string; accelerator: string }) => cb(payload);
     ipcRenderer.on("hotkey:pressed", pressedHandler);
     return () => ipcRenderer.off("hotkey:pressed", pressedHandler);
+  },
+  onStationKey: (cb: (event: StationKeyEvent) => void) => {
+    const handler = (_event: unknown, payload: StationKeyEvent) => cb(payload);
+    ipcRenderer.on("station:key", handler);
+    return () => { ipcRenderer.off("station:key", handler); };
   },
   onNativeHotkey: (
     cb: (e: { id: string; accelerator: string; direction: "down" | "up" }) => void,
@@ -42,10 +47,4 @@ const api = {
   },
 };
 
-contextBridge.exposeInMainWorld("hailfreq", api);
-
-declare global {
-  interface Window {
-    hailfreq: typeof api;
-  }
-}
+contextBridge.exposeInMainWorld("hailfreq", api satisfies Window["hailfreq"]);
