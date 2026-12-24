@@ -98,7 +98,8 @@ async function observe(page) {
     // Chromium dispatches an ErrorEvent named 'error' to onprocessorerror.
     // Inject that notification on the node feeding the current output.
     const connect = AudioWorkletNode.prototype.connect;
-    let outputProcessor;
+    let outputProcessor, priorityProcessor;
+    window.failPriority = () => priorityProcessor.dispatchEvent(new ErrorEvent('error'));
     // Audio rendering runs independently of JS graph construction. Force the
     // tail to start with no input, then attach RNNoise after the clock advances.
     let holdInput = false;
@@ -117,6 +118,7 @@ async function observe(page) {
         return args[0];
       }
       const result = connect.apply(this, args);
+      if (args[0] instanceof GainNode) priorityProcessor = this;
       if (args[0] instanceof MediaStreamAudioDestinationNode) outputProcessor = this;
       return result;
     };
@@ -362,7 +364,76 @@ export async function run(stations, launch) {
     await talk(gunner, 'crew');
     await sound(pilot, 2);
     await displayed(pilot, 'MIC OFF · Crew: charlie · Orders: alpha');
-    await measure(true, true);
+    stage = 'listener mix';
+    const mixPanel = p => p.getByText('Radio mix', { exact: true });
+    const field = (p,name) => p.getByLabel(name, { exact: true });
+    const volume = async (name, value) => {
+      const slider = field(pilot,name);
+      await slider.evaluate((el,v) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, String(v));
+        el.dispatchEvent(new Event('input', { bubbles:true }));
+      },value);
+      assert.equal(await slider.inputValue(),String(value));
+    };
+    await mixPanel(pilot).click({ timeout: 2500 });
+    const priority=field(pilot,'Orders priority');
+    const crewMute=field(pilot,'Mute @charlie:hf.test locally');
+    const ordersMute=field(pilot,'Mute @alpha:hf.test locally');
+    assert(await priority.isChecked());
+    const reduced=await measure(true,true);
+    await priority.uncheck();
+    const full=await measure(true,true);
+    assert(reduced.crew < .65*full.crew && reduced.crew > .2*full.crew);
+    assert(reduced.orders > .65*full.orders);
+    await priority.check();
+    await volume('Crew reduction', 100);
+    await measure(true,false);
+    await ordersMute.check();
+    const restored=await measure(false,true);
+    assert(restored.crew > .65*full.crew);
+    await ordersMute.uncheck();
+    await volume('Orders volume', 0);
+    await measure(false,true);
+    await volume('Orders volume', 100);
+    await volume('Crew reduction', 0);
+    await crewMute.check();
+    await measure(true,false);
+    await crewMute.uncheck();
+    await volume('@charlie:hf.test volume',50);
+    const personal=await measure(true,true);
+    assert(personal.crew < .75*full.crew && personal.crew > .3*full.crew);
+    await volume('@charlie:hf.test volume',100);
+    await volume('Crew volume',0);
+    await measure(true,false);
+    await volume('Crew volume',100);
+    await volume('Radio master',0);
+    await measure(false,false);
+    await volume('Radio master',100);
+    await volume('Crew balance',-100);
+    await volume('Orders balance',100);
+    const {stereo:[[ol,or],[cl,cr]]}=await measure(true,true);
+    console.log(`Mix: orders L/R=${ol}/${or} crew L/R=${cl}/${cr}`);
+    assert(ol<30 && or>100 && cl>100 && cr<30);
+    await click(pilot,'Reset radio mix');
+    await measure(true,true);
+    await cap.mouse.up();
+    await sound(pilot,1);
+    const recoveredLevel=await measure(false,true);
+    assert(recoveredLevel.crew > .65*full.crew);
+    await talk(cap,'orders');
+    await sound(pilot,2);
+    const again=await measure(true,true);
+    assert(again.crew < .65*full.crew);
+    await pilot.evaluate(() => window.failPriority());
+    await pilot.getByText(/Automatic reduction unavailable/).waitFor();
+    const fallback = await measure(true, true);
+    assert(fallback.crew > .65 * full.crew);
+    await volume('Crew balance',-25);
+    await volume('Orders volume',85);
+    await volume('@charlie:hf.test volume',80);
+    await ordersMute.check();
+    await mixPanel(pilot).click();
+    console.log('Mix: command priority, speaker mute and level, master, stereo and recovery passed');
     assert.equal(await gunner.evaluate(() => window.radioProbe().received), 0);
     await click(pilot, 'Stop listening to orders');
     await button(pilot, 'Listen to orders').waitFor();
@@ -401,6 +472,19 @@ export async function run(stations, launch) {
     assert(!await hud(back).isChecked());
     assert(await fanOption(back).isChecked());
     assert(!await fanOption(cap).isChecked());
+    stage = 'restore mix';
+    await mixPanel(back).click();
+    assert.equal(await field(back,'Crew balance').inputValue(),'-25');
+    assert.equal(await field(back,'Orders volume').inputValue(),'85');
+    assert.equal(await field(back,'@charlie:hf.test volume').inputValue(),'80');
+    assert(await field(back,'Mute @alpha:hf.test locally').isChecked());
+    assert(await field(back,'Orders priority').isChecked());
+    await click(back,'Reset radio mix');
+    assert(!await field(back,'Mute @alpha:hf.test locally').isChecked());
+    assert.equal(await field(back,'Crew balance').inputValue(),'0');
+    assert.equal(await field(back,'Orders volume').inputValue(),'100');
+    assert.equal(await field(back,'@charlie:hf.test volume').inputValue(),'100');
+    await mixPanel(back).click();
     stage = 'restart monitor';
 
     await click(back, 'Listen to orders');
@@ -513,7 +597,7 @@ export async function run(stations, launch) {
     assert(!existsSync(`${reopened.profile}/credentials/${accounts[1].id}.enc`));
     assert(await back.evaluate(async serverId => {
       const empty = await window.hailfreq.invoke('tokens:load', { serverId }) === null;
-      return empty && !(await indexedDB.databases()).some(db => db.name?.startsWith('hf-v1-'));
+      return empty && !Object.keys(localStorage).some(k => k.startsWith('hf.station.mix.')) && !(await indexedDB.databases()).some(db => db.name?.startsWith('hf-v1-'));
     }, accounts[1].id));
     console.log('Logout: homeserver confirmed sign-out, credential and both Matrix databases removed');
   } catch (err) {

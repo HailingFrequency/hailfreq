@@ -1,3 +1,6 @@
+import type { Assignment } from "./operationRadio";
+import { StationMixer } from "../audio/StationMixer";
+import { loadMix } from "../audio/stationMix";
 import { NetConnection, type E2EEConfig } from "./NetConnection";
 import { fetchLiveKitToken, authBaseUrlFromHomeserver } from "./auth";
 import { startKeyRotationCoordinator, type RotationHandle } from "./keyRotationCoordinator";
@@ -228,23 +231,39 @@ export class VoiceEngine {
     this.micSourceNode = null;
     this.localMicAnalyser?.disconnect();
     this.localMicAnalyser = null;
+    let mixer: StationMixer | undefined;
+    const routes = new Map<string, "crew" | "orders">();
     return {
+      get mixer() { return mixer; },
+      configureMix: (plan: Assignment, unavailable: () => void) => {
+        if (this.station !== owner || mixer) throw Error("Station unavailable");
+        mixer = new StationMixer(this.audioCtx!, this.outputGain!, loadMix(plan.identity));
+        for (const route of plan.routes) routes.set(route.net, route.kind);
+        if (plan.routes.some(r => r.kind === "orders" && !r.publish)) {
+          void mixer.enablePriority(unavailable);
+        }
+      },
       capture: () => {
         if (this.station !== owner) throw Error("Station closed");
         return navigator.mediaDevices.getUserMedia(micConstraints(this.inputDeviceId));
       },
       transmitting: (id: string | null) => { owner.tx = id; },
-      receive: (_net: string, _from: string, track: RemoteAudioTrack) => {
-        if (this.station !== owner) return () => {};
+      receive: (net: string, from: string, track: RemoteAudioTrack) => {
+        const kind = routes.get(net);
+        if (this.station !== owner || !mixer || !kind) return () => {};
         const sink = new Audio();
         sink.muted = true;
         sink.volume = 0;
         track.attach(sink);
         const node = this.audioCtx!.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]));
-        node.connect(this.outputGain!);
-        return () => { node.disconnect(); track.detach(sink); };
+        const remove = mixer.attach(node, kind, from);
+        return () => { remove(); track.detach(sink); };
       },
-      release: () => { if (this.station === owner) this.station = undefined; },
+      release: () => {
+        if (this.station !== owner) return;
+        this.station = undefined;
+        mixer?.close();
+      },
     };
   }
 

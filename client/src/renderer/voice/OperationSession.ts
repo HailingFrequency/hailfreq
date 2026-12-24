@@ -28,6 +28,9 @@ export class OperationSession {
     private onMicEnded?: () => void,
   ) {}
 
+  get mixer() {
+    return this.lease.mixer;
+  }
   get tx() {
     return this.radio.tx;
   }

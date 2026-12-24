@@ -32,6 +32,16 @@ After **Join muted**, choose a corner and enable **Show radio overlay**. It is o
 
 Wayland needs a compositor with layer-shell support and `/usr/bin/python3` with PySide6 (Qt Quick, QML, SVG) and the LayerShellQt QML module. Windows and X11 use a separate non-focusable Electron window. Exclusive fullscreen or compositor policy may hide overlays; try borderless windowed mode. Overlay failure does not stop or mute the radio.
 
+## Radio mix
+
+After **Join muted**, expand **Radio mix**. These controls change only your playback. They do not change the microphone, who may listen or speak, which circuits you join, or anyone else's audio. A locally silenced transmission can still show up on the HUD.
+
+- **Radio master** controls the station, not regular voice nets. Use the crew and orders sliders for independent volume and stereo balance. Center is the default. For headphones, try crew slightly left and orders slightly right. Keep both centered for mono playback.
+- Orders controls are available only to assigned listeners. Select **Listen to orders** to actually receive that circuit. **Orders priority** lowers the crew signal by 60% by default during audible orders. Adjust **Crew reduction** from 0 to 100% or disable priority. This responds to audio level, not speech recognition: background noise can trigger it and very quiet audio may not. It holds for 180 ms through short gaps and fades back to your chosen level. A muted commander, silent track or zero orders volume won't keep crew ducked. If the detector fails, the mix still plays without automatic reduction.
+- Adjust or locally mute individual speakers by full Matrix ID. This follows the person across circuits and operations. **Reset radio mix** restores centered, full-volume defaults and clears all of your local speaker overrides, including mutes for people outside this roster.
+
+This device stores the mix per Matrix user in local browser storage, including IDs of speakers with overrides. Settings survive a normal restart; explicit sign-out clears them. Blocked storage limits changes to the current station session. No audio samples, credentials or room keys are saved by the mixer.
+
 ## Fan noise
 
 Ship radio already requests browser noise suppression with automatic gain off. If fans are still audible, select **Extra fan suppression** after **Join muted** and before **Use microphone**. This adds a local RNNoise filter on outgoing crew and orders speech during push-to-talk. A gentle volume reduction between words softens residual noise without cutting the signal to silence. It does not affect incoming audio, other apps or ordinary voice nets. The filter is off by default and the choice is saved in this profile. Selecting it does not open the microphone.

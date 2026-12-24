@@ -15,6 +15,7 @@ import {
 } from "../voice/operationRadio";
 import { StationSetup } from "./StationSetup";
 import { StationShortcuts } from "./StationShortcuts";
+import { StationMixerPanel } from "./StationMixerPanel";
 import { RadioHud } from "./RadioHud";
 import type { StationRoute } from "../../shared/ipc";
 
@@ -77,6 +78,7 @@ export function StationPanel({
   const [plan, setPlan] = useState<Assignment>();
   const [status, setStatus] = useState("Disconnected · microphone off");
   const [busy, setBusy] = useState(false);
+  const [priorityFailed, setPriorityFailed] = useState(false);
   const [suppressFans, setSuppressFans] = useState(() => {
     try {
       return window.localStorage.getItem(fanPreference) === "on";
@@ -220,6 +222,10 @@ export function StationPanel({
       if (!active()) return;
       const lease = engine.claimStation(fail);
       try {
+        setPriorityFailed(false);
+        lease.configureMix(next, () => {
+          if (active()) setPriorityFailed(true);
+        });
         const radio = new ShipRadio({
           identity: next.identity,
           url: next.url,
@@ -464,6 +470,15 @@ export function StationPanel({
             </button>
           )}
         </div>
+        {session?.ready && session.mixer && (
+          <StationMixerPanel
+            mixer={session.mixer}
+            listener={session.plan.identity}
+            speakers={[...new Set(session.plan.routes.flatMap(r => r.receiveFrom))]}
+            hasOrders={session.plan.routes.some(r => r.kind === "orders" && !r.publish)}
+            priorityFailed={priorityFailed}
+          />
+        )}
         {session?.ready &&
           typeof window.hailfreq?.onHudClosed === "function" && (
             <RadioHud session={session} />

@@ -51,15 +51,15 @@ export async function setup(children) {
 }
 
 // Correlate independent short windows so Opus phase shifts and jitter do not
-// cancel the signal. Discard all samples; retain only two scalar levels.
-function level(data, hz) {
+// cancel the signal. Discard all samples; retain only per-channel levels.
+function level(data, hz, channel) {
   const windows = [];
   const width = rate / 20;
-  for (let offset = 0; offset + width * 2 <= data.length; offset += width * 2) {
+  for (let offset = 0; offset + width * 4 <= data.length; offset += width * 4) {
     let sine = 0, cosine = 0;
     for (let i = 0; i < width; i++) {
       const phase = 2 * Math.PI * hz * i / rate;
-      const x = data.readInt16LE(offset + i * 2);
+      const x = data.readInt16LE(offset + i * 4 + channel * 2);
       sine += x * Math.sin(phase);
       cosine += x * Math.cos(phase);
     }
@@ -73,7 +73,7 @@ export async function measure(orders, crew) {
   assert.equal(process.env.PULSE_SERVER, 'unix:/run/private/pulse/native');
   assert.equal(pulse('get-default-sink'), sink);
   const monitor = spawn('parec', [`--device=${sink}.monitor`, '--raw', '--format=s16le',
-    '--rate=48000', '--channels=1', '--latency-msec=30'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    '--rate=48000', '--channels=2', '--latency-msec=30'], { stdio: ['ignore', 'pipe', 'ignore'] });
   const timeout = setTimeout(() => monitor.kill(), 4000);
   const chunks = [];
   let size = 0;
@@ -81,17 +81,19 @@ export async function measure(orders, crew) {
     for await (const chunk of monitor.stdout) {
       chunks.push(chunk);
       size += chunk.length;
-      if (size >= rate * 2) break;
+      if (size >= rate * 4) break;
     }
   } finally {
     clearTimeout(timeout);
     monitor.kill();
   }
-  assert(size >= rate * 2);
-  const data = Buffer.concat(chunks).subarray(-rate);
-  const levels = Object.values(tones).map(hz => level(data, hz));
+  assert(size >= rate * 4);
+  const data = Buffer.concat(chunks).subarray(-rate * 2);
+  const stereo = Object.values(tones).map(hz => [level(data, hz, 0), level(data, hz, 1)]);
+  const levels = stereo.map(pair => Math.max(...pair));
   console.log(`Output: pilot orders=${levels[0]} crew=${levels[1]} (PCM amplitude)`);
   for (const [i, expected] of [orders, crew].entries()) {
     assert(expected ? levels[i] > 100 : levels[i] < 30);
   }
+  return { orders: levels[0], crew: levels[1], stereo };
 }

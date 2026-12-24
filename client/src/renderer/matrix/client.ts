@@ -2,6 +2,7 @@ import { AutoDiscovery, AutoDiscoveryAction, createClient, MatrixClient } from "
 import type { ISSOFlow } from "matrix-js-sdk/lib/@types/auth";
 import type { Credentials } from "./types";
 import type { StoredCredentials } from "@shared/ipc";
+import { clearMix } from "../audio/stationMix";
 import { devicePrefix, claimDevice } from "./deviceStore";
 
 export interface ClientHandle {
@@ -97,6 +98,7 @@ export async function startClient(
         try {
           active.stopClient();
           if (logout) {
+            clearMix(creds.userId);
             await active.logout(true).catch(() => undefined);
             await active.clearStores({ cryptoDatabasePrefix: prefix });
           }
