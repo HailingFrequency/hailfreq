@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { createMainWindow } from "./window";
 import { registerIpcHandlers } from "./ipc";
 import { registerStationKeys } from "./stationShortcuts";
+import { registerRadioHud } from "./radioHud";
 import { settings } from "./store";
 import { migrateLegacyCredentials } from "./tokens";
 import { unregisterAllHolds } from "./nativeKeyListener";
@@ -22,6 +23,7 @@ app.whenReady().then(async () => {
   mainWindow = createMainWindow();
 
   registerStationKeys(() => mainWindow);
+  registerRadioHud(mainWindow);
   // System tray: create after window is ready
   createTray(() => mainWindow);
 

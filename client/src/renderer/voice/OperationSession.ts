@@ -17,6 +17,7 @@ export class OperationSession {
   private filter?: Awaited<ReturnType<typeof prepareFanFilter>>;
   private stopFilter?: () => void;
   private request = 0;
+  private ordersReady = false;
   private readonly keys = new Map<string, string>();
   constructor(
     private client: MatrixClient,
@@ -24,15 +25,20 @@ export class OperationSession {
     private lease: Lease,
     private radio: ShipRadio,
     private onFilterError?: () => void,
+    private onMicEnded?: () => void,
   ) {}
 
   get tx() {
     return this.radio.tx;
   }
+  get published() {
+    return this.radio.published;
+  }
+  get receiving() {
+    return this.radio.receiving;
+  }
   get monitoring() {
-    return (
-      this.plan.routes[1] && this.radio.nets.includes(this.plan.routes[1].net)
-    );
+    return this.ordersReady;
   }
   private async connect(route: Circuit) {
     const key = await loadCircuitKey(this.client, route);
@@ -53,10 +59,15 @@ export class OperationSession {
   async monitor() {
     const route = this.plan.routes[1];
     if (!route || route.publish || !this.ready) return;
-    if (this.monitoring) {
+    // Pending links are already in nets for teardown, not yet for display.
+    if (this.radio.nets.includes(route.net)) {
+      this.ordersReady = false;
       this.keys.delete(route.net);
       await this.radio.leave(route.net);
-    } else await this.connect(route);
+    } else {
+      await this.connect(route);
+      this.ordersReady = !this.closed;
+    }
   }
   async verify(next: Assignment) {
     if (
@@ -111,7 +122,11 @@ export class OperationSession {
     }
     this.mic = input;
     this.muted = true;
-    input.onended = () => this.close();
+    input.onended = () => {
+      if (this.closed) return;
+      this.close();
+      this.onMicEnded?.();
+    };
   }
   toggleMute() {
     if (!this.mic || !this.ready) return;
@@ -148,6 +163,7 @@ export class OperationSession {
     if (this.closed) return;
     this.closed = true;
     this.ready = false;
+    this.ordersReady = false;
     this.muted = true;
     this.request++;
     this.stopProcessing();

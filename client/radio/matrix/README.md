@@ -22,6 +22,16 @@ Windows offers F1–F24 and mouse side buttons 4/5. A local Windows PowerShell h
 
 Focused-app restrictions use the existing sampled window title/process check, not a game integration or security boundary. With that option enabled, Ship radio blocks global PTT without a matching focus result. Wayland cannot provide the required foreground information; use local buttons if you require focus restrictions.
 
+## Radio overlay
+
+After **Join muted**, choose a corner and enable **Show radio overlay**. It is off on every new station session. The read-only panel sits over the desktop, not just the game, and may be visible on a stream or screen share. It never reads game state. Leave the station or uncheck the option to remove it.
+
+- **MIC OFF** means no capture device is selected. **MUTED** means a mic is selected but PTT is blocked. **READY** means PTT is available, not that anyone can hear you.
+- **KEYING** is local setup. **TX CREW** or **TX ORDERS** means the local track has been published, not that anyone received it.
+- **RX** shows a received PTT track, even during silence. Names are shortened Matrix localparts, not verified in-game handles. A count indicates additional concurrent transmitters. Orders show **Off** when not monitored and **Transmit only** for the commander.
+
+Wayland needs a compositor with layer-shell support and `/usr/bin/python3` with PySide6 (Qt Quick, QML, SVG) and the LayerShellQt QML module. Windows and X11 use a separate non-focusable Electron window. Exclusive fullscreen or compositor policy may hide overlays; try borderless windowed mode. Overlay failure does not stop or mute the radio.
+
 ## Fan noise
 
 Ship radio already requests browser noise suppression with automatic gain off. If fans are still audible, select **Extra fan suppression** after **Join muted** and before **Use microphone**. This adds a local RNNoise filter on outgoing crew and orders speech during push-to-talk. A gentle volume reduction between words softens residual noise without cutting the signal to silence. It does not affect incoming audio, other apps or ordinary voice nets. The filter is off by default and the choice is saved in this profile. Selecting it does not open the microphone.

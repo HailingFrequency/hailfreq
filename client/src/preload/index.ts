@@ -11,6 +11,11 @@ const api = {
     ipcRenderer.on("hotkey:pressed", pressedHandler);
     return () => ipcRenderer.off("hotkey:pressed", pressedHandler);
   },
+  onHudClosed: (cb: (id: string) => void) => {
+    const handler = (_event: unknown, id: string) => cb(id);
+    ipcRenderer.on("station:hudClosed", handler);
+    return () => { ipcRenderer.off("station:hudClosed", handler); };
+  },
   onStationKey: (cb: (event: StationKeyEvent) => void) => {
     const handler = (_event: unknown, payload: StationKeyEvent) => cb(payload);
     ipcRenderer.on("station:key", handler);

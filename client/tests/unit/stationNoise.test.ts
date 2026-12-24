@@ -5,7 +5,7 @@ const prepare = vi.hoisted(() => vi.fn());
 vi.mock("@/renderer/audio/fanFilter", () => ({ prepareFanFilter: prepare }));
 afterEach(() => prepare.mockReset());
 
-function fixture() {
+function fixture(onMicEnded?: () => void) {
   const route = { net: "crew", circuitId: "!crew", publish: true };
   const raw = {
     enabled: true,
@@ -36,6 +36,8 @@ function fixture() {
     { routes: [route] } as any,
     lease as any,
     radio as any,
+    undefined,
+    onMicEnded,
   );
   session.ready = true;
   return { session, route: route as any, raw, lease, radio, filter };
@@ -65,6 +67,17 @@ test("fan suppression only publishes filtered audio while PTT is held; mute and 
   expect(second.stop).toHaveBeenCalledOnce();
   expect(filter.close).toHaveBeenCalledOnce();
   expect(raw.stop).toHaveBeenCalledOnce();
+});
+
+test("microphone loss invalidates the displayed station immediately and only once", async () => {
+  const ended = vi.fn();
+  const { session } = fixture(ended);
+  await session.selectMic();
+  const mic = session.mic!;
+  mic.onended!(new Event("ended"));
+  mic.onended!(new Event("ended"));
+  expect(session.ready).toBe(false);
+  expect(ended).toHaveBeenCalledOnce();
 });
 
 test("capture denial disposes prepared suppression immediately", async () => {

@@ -16,6 +16,7 @@ export interface RadioOptions {
   worker: () => Worker;
   receive: (net: string, from: string, track: RemoteAudioTrack, encrypted: boolean) => () => void;
   failure: (reason: string) => void;
+  receptionChanged?: () => void;
 }
 
 /** One station, multiple independently keyed nets, at most one outgoing track.
@@ -27,8 +28,12 @@ export class ShipRadio {
     { grant: Grant; connection: NetConnection; close: () => Promise<void> }
   >();
   private readonly opts: RadioOptions;
+  private readonly incoming = new Set<{net:string;from:string}>();
+  get receiving() {
+    return [...this.incoming];
+  }
   private pending: Promise<void> = Promise.resolve();
-  private active?: { net: string; track: MediaStreamTrack };
+  private active?: { net: string; track: MediaStreamTrack; published: boolean };
   private blocked = false;
 
   constructor(opts: RadioOptions) {
@@ -39,6 +44,9 @@ export class ShipRadio {
   }
   get tx() {
     return this.active?.net ?? null;
+  }
+  get published() {
+    return this.active?.published === true;
   }
   private fail(message: string) {
     if (this.blocked) return;
@@ -71,10 +79,15 @@ export class ShipRadio {
         return;
       }
       attached.get(pub.trackSid)?.();
-      attached.set(
-        pub.trackSid,
-        this.opts.receive(net, peer.identity, track as RemoteAudioTrack, pub.isEncrypted),
-      );
+      const detach = this.opts.receive(net, peer.identity, track as RemoteAudioTrack, pub.isEncrypted);
+      const source = { net, from: peer.identity };
+      this.incoming.add(source);
+      attached.set(pub.trackSid, () => {
+        if (!this.incoming.delete(source)) return;
+        detach();
+        this.opts.receptionChanged?.();
+      });
+      this.opts.receptionChanged?.();
     });
     room.on(RoomEvent.TrackUnsubscribed, (_, pub) => {
       attached.get(pub.trackSid)?.();
@@ -150,11 +163,13 @@ export class ShipRadio {
       track.stop();
       return Promise.reject(Error("Not a ready talk route"));
     }
-    const request = (this.active = { net, track });
+    const request = { net, track, published: false };
+    this.active = request;
     this.pending = this.pending.then(async () => {
       if (this.active !== request || this.blocked) return;
       try {
         await link.connection.startMicPublishing(track);
+        if (this.active === request) request.published = true;
       } catch (error) {
         if (this.active === request) {
           this.fail("Publish failed");

@@ -15,6 +15,7 @@ import {
 } from "../voice/operationRadio";
 import { StationSetup } from "./StationSetup";
 import { StationShortcuts } from "./StationShortcuts";
+import { RadioHud } from "./RadioHud";
 import type { StationRoute } from "../../shared/ipc";
 
 export function handleTalkPointerDown(
@@ -224,6 +225,9 @@ export function StationPanel({
           url: next.url,
           worker: createLiveKitE2EEWorker,
           receive: lease.receive,
+          receptionChanged: () => {
+            if (active()) refresh();
+          },
           failure: fail,
         });
         current.current = new OperationSession(
@@ -237,6 +241,7 @@ export function StationPanel({
                 "Fan filter stopped · microphone off · rejoin to try again",
               );
           },
+          fail,
         );
         // Keep the exact route objects bound to this session.
         await current.current.join();
@@ -279,10 +284,15 @@ export function StationPanel({
     )
       return;
     held.current = pointer;
-    void session.press(route).catch(() => {
-      if (current.current === session)
-        leave("Transmission failed · microphone off");
-    });
+    void session
+      .press(route)
+      .then(() => {
+        if (current.current === session) refresh();
+      })
+      .catch(() => {
+        if (current.current === session)
+          leave("Transmission failed · microphone off");
+      });
     refresh();
   }
   return (
@@ -454,6 +464,10 @@ export function StationPanel({
             </button>
           )}
         </div>
+        {session?.ready &&
+          typeof window.hailfreq?.onHudClosed === "function" && (
+            <RadioHud session={session} />
+          )}
         {session?.ready && (
           <StationShortcuts
             session={session}

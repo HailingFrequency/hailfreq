@@ -266,6 +266,16 @@ export async function run(stations, launch) {
       stage = `join ${stations[i].name}`;
       await join(p);
     }
+    stage = 'radio overlay';
+    const hud = p => p.getByRole('checkbox', { name: 'Show radio overlay', exact: true });
+    const displayed = (p, text) => p.getByRole('img', { name: text, exact: true }).waitFor({timeout: 5000});
+    for (const p of [cap, pilot]) {
+      assert(!await hud(p).isChecked({timeout: 2500}));
+      await hud(p).check();
+      await displayed(p, 'MIC OFF');
+    }
+    await pilot.getByLabel('Overlay position').selectOption('Bottom left');
+    await displayed(pilot, 'MIC OFF');
     stage = 'global PTT setup';
     for (const p of pages) await button(p, 'Set up global PTT').waitFor({ timeout: 3000 });
     await click(pilot, 'Set up global PTT');
@@ -302,25 +312,36 @@ export async function run(stations, launch) {
     for (const p of [cap, gunner]) {
       stage = 'enable synthetic microphone';
       await click(p, 'Use microphone');
+      if (p === cap) await displayed(p, 'MUTED');
       await click(p, 'Unmute');
     }
     stage = 'background orders';
+    await displayed(cap, 'READY');
     await pilot.bringToFront();
     // Playwright emulates document focus. Ask the packaged main process instead.
     await cap.waitForFunction(async () => !(await window.hailfreq.invoke('app:windowFocused')), null, { polling: 50 });
     key('orders down');
     await sound(pilot, 1);
+    await displayed(cap, 'TX ORDERS');
+    await displayed(pilot, 'MIC OFF · Orders: alpha');
     key('crew down');
     key('crew up');
     await measure(true, false);
     assert.equal(await gunner.evaluate(() => window.radioProbe().received), 0);
     key('orders up');
+    await displayed(cap, 'READY');
+    await displayed(pilot, 'MIC OFF');
     await cap.waitForFunction(() => !window.radioProbe().publishing && !window.radioProbe().liveClone);
     await sound(pilot, 0);
     await measure(false, false);
     stage = 'global hold loss';
     key('orders down');
     await sound(pilot, 1);
+    await displayed(cap, 'TX ORDERS');
+    await hud(cap).uncheck();
+    await cap.getByRole('img', { name: 'TX ORDERS' }).waitFor({state:'detached'});
+    assert.equal(await cap.evaluate(() => window.radioProbe().senders), 1);
+    await measure(true, false);
     key('close');
     await cap.getByText(/Global PTT stopped/).waitFor();
     await cap.waitForFunction(() => !window.radioProbe().publishing && !window.radioProbe().liveClone);
@@ -328,7 +349,10 @@ export async function run(stations, launch) {
     await measure(false, false);
     console.log('Global PTT: background orders decoded, competing crew key ignored, release and session loss silenced output');
     stage = 'crew and orders';
+    await hud(cap).check();
+    await displayed(cap, 'READY');
     await talk(cap, 'crew');
+    await displayed(cap, 'TX CREW');
     await cap.mouse.up();
     await cap.getByText('TRANSMITTING', { exact: true }).waitFor({ state: 'hidden' });
     await talk(cap, 'orders');
@@ -337,12 +361,17 @@ export async function run(stations, launch) {
     assert.equal(await gunner.evaluate(() => window.radioProbe().received), 0);
     await talk(gunner, 'crew');
     await sound(pilot, 2);
+    await displayed(pilot, 'MIC OFF · Crew: charlie · Orders: alpha');
     await measure(true, true);
     assert.equal(await gunner.evaluate(() => window.radioProbe().received), 0);
     await click(pilot, 'Stop listening to orders');
     await button(pilot, 'Listen to orders').waitFor();
     await sound(pilot, 1);
     await measure(false, true);
+    await displayed(pilot, 'MIC OFF · Crew: charlie');
+    await hud(pilot).uncheck();
+    await pilot.getByRole('img', { name: /MIC OFF/ }).waitFor({state:'detached'});
+    console.log('HUD: mic off, muted, ready, both TX routes, dual RX, reposition, monitor drop and disable during PTT');
     console.log('Media: two simultaneous decoded sources at pilot, no orders at gunner, crew survives monitor drop');
     await cap.mouse.up();
     await gunner.mouse.up();
@@ -369,6 +398,7 @@ export async function run(stations, launch) {
     assert.equal(await back.evaluate(() => window.radioProbe().calls), 0);
     stage = 'restart join';
     await join(back);
+    assert(!await hud(back).isChecked());
     assert(await fanOption(back).isChecked());
     assert(!await fanOption(cap).isChecked());
     stage = 'restart monitor';

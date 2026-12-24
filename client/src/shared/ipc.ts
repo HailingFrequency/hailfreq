@@ -60,6 +60,7 @@ export interface IpcChannels {
   "app:platform": { args: []; result: NodeJS.Platform };
   "station:arm": { args: [{ id: string; bindings: StationBindings }]; result: StationBindings | null };
   "station:disarm": { args: [string]; result: void };
+  "station:hud": { args: [import("./radioHud").HudCommand]; result: boolean };
   "settings:get": { args: []; result: Settings };
   "settings:setUi": { args: [Settings["ui"]]; result: Settings };
   "settings:setScInstallPath": { args: [{ path: string | undefined }]; result: void };
