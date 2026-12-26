@@ -21,6 +21,7 @@ import type { RosterEntry } from "@/renderer/matrix/operationTypes";
 function makeStateEvent(type: string, content: Record<string, unknown>) {
   return {
     getContent: () => content,
+    getSender: () => content.commanderId,
     getType: () => type,
   };
 }
@@ -43,6 +44,7 @@ function makeRoom(
 
   return {
     roomId,
+    getMyMembership: () => "join",
     currentState: {
       getStateEvents: (evType: string, stateKey: string) => {
         if (stateKey !== "") return null;
@@ -105,6 +107,7 @@ describe("createOperation", () => {
     expect(client.createRoom).toHaveBeenCalledOnce();
     const args = (client.createRoom as ReturnType<typeof vi.fn>).mock.calls[0][0];
 
+    expect(args.power_level_content_override).toEqual({ invite: 100 });
     // Must be a Space
     expect(args.creation_content).toMatchObject({ type: "m.space" });
 

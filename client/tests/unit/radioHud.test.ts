@@ -168,3 +168,47 @@ test("orders transmitter does not falsely claim to be listening", () => {
   s.plan.routes = [crew, { ...orders, publish: true, receiveFrom: [] }];
   expect(hudSvg(radioFrame(s))).toContain("Transmit only");
 });
+test("station roster reflects only allowed peers in joined rooms and separates RX from voice activity", async () => {
+  const refresh = vi.fn();
+  connect.mockClear();
+  const radio = new ShipRadio({
+    identity: "pilot",
+    url: "ws://localhost",
+    worker: () => ({ addEventListener: vi.fn(), terminate: vi.fn() }) as any,
+    receive: () => vi.fn(),
+    failure: vi.fn(),
+    receptionChanged: refresh,
+  });
+  await radio.join(
+    { ...crew, token: crew.net, audience: crew.receiveFrom },
+    new Uint8Array(32),
+  );
+  const room = connect.mock.calls[0][0];
+  for (const identity of [crew.receiveFrom[0], "@outsider:test"])
+    room.remoteParticipants.set(identity, { identity, isSpeaking: true });
+  room.emit(RoomEvent.ParticipantConnected);
+  expect(refresh).toHaveBeenCalled();
+  const id = crew.receiveFrom[0];
+  expect(radio.peerState(crew.net, id)).toBe("Connected");
+  expect(radio.peerState(crew.net, "@outsider:test")).toBe("Not seen");
+  const pub = {
+    kind: Track.Kind.Audio,
+    source: Track.Source.Microphone,
+    isEncrypted: true,
+    trackSid: "mic",
+  };
+  room.emit(RoomEvent.TrackSubscribed, {}, pub, { identity: id });
+  expect(radio.peerState(crew.net, id)).toBe("Speaking");
+  room.remoteParticipants.get(id).isSpeaking = false;
+  refresh.mockClear();
+  room.emit(RoomEvent.ActiveSpeakersChanged, []);
+  expect(refresh).toHaveBeenCalled();
+  expect(radio.peerState(crew.net, id)).toBe("Receiving");
+  room.emit(RoomEvent.TrackUnsubscribed, {}, pub);
+  expect(radio.peerState(crew.net, id)).toBe("Connected");
+  room.remoteParticipants.delete(id);
+  room.emit(RoomEvent.ParticipantDisconnected);
+  expect(radio.peerState(crew.net, id)).toBe("Not seen");
+  await radio.close();
+  expect(radio.peerState(crew.net, id)).toBe("Not seen");
+});

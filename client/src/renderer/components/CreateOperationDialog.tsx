@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { MatrixClient } from "matrix-js-sdk";
 import { Button } from "./Button";
+import { startInstant } from "../matrix/operationTime";
+import { OperationStart } from "./OperationCalendar";
 import { Input } from "./Input";
 import { createOperation } from "../matrix/operations";
 import type { Operation } from "../matrix/operationTypes";
@@ -34,11 +36,13 @@ export function CreateOperationDialog({
   const [fieldErrors, setFieldErrors] = useState<string[]>([]);
   const [serviceError, setServiceError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [attendance, setAttendance] = useState(false);
 
   // Reset local state when the modal is opened/closed
   useEffect(() => {
     if (!open) {
       setName("");
+      setAttendance(false);
       setDescription("");
       setScheduledStart("");
       setFieldErrors([]);
@@ -77,6 +81,7 @@ export function CreateOperationDialog({
         name.trim(),
         description.trim(),
         scheduledStart.trim() !== "" ? new Date(scheduledStart).toISOString() : undefined,
+        attendance,
       );
       onCreated(operation);
       onClose();
@@ -101,11 +106,11 @@ export function CreateOperationDialog({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-[28rem] rounded-lg border border-slate-800 bg-slate-900 p-6"
+        className="max-h-[94vh] w-[28rem] max-w-full overflow-y-auto rounded-lg border border-slate-800 bg-slate-900 p-6"
       >
         <h2 className="text-lg font-semibold text-brand-400">Create an operation</h2>
         <p className="mt-1 text-xs text-slate-500">
-          A new encrypted Matrix Space representing a formal tactical event.
+          Operation details are Matrix room state, not encrypted messages.
         </p>
 
         <div className="mt-4 flex flex-col gap-3">
@@ -120,12 +125,15 @@ export function CreateOperationDialog({
           />
 
           <Input
-            label="Scheduled start (optional)"
+            label={`Scheduled start (optional) · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}
+            className="min-w-0 [color-scheme:dark]"
             type="datetime-local"
             value={scheduledStart}
             onChange={(e) => setScheduledStart(e.target.value)}
             error={getFieldError(/scheduled|date|start|future|past/i)}
           />
+
+          {startInstant(scheduledStart) && <OperationStart start={startInstant(scheduledStart)?.toISOString()} />}
 
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-slate-300">Description</span>
@@ -140,6 +148,12 @@ export function CreateOperationDialog({
               <span className="text-xs text-rose-400">{getFieldError(/description/i)}</span>
             )}
           </label>
+
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input type="checkbox" disabled={busy} checked={attendance} onChange={e => setAttendance(e.target.checked)} />
+            Enable crew RSVP and check-in
+          </label>
+          <p className="text-xs text-slate-400">Lets members publish attendance in this new Space as unencrypted Matrix state. Does not grant radio access.</p>
 
           {serviceError && (
             <p className="text-xs text-rose-400">{serviceError}</p>

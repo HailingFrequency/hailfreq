@@ -1,8 +1,11 @@
-import type { MatrixClient } from "matrix-js-sdk";
+import type { MatrixClient, Room } from "matrix-js-sdk";
+import { startInstant } from "./operationTime";
 import { OperationState } from "./operationTypes";
 import type { Operation, Roster, RosterEntry } from "./operationTypes";
 
 export const OPERATION_EVENT = "org.hailfreq.operation";
+export const ATTENDANCE_EVENT = "org.hailfreq.attendance";
+export const SCHEDULE_EVENT = "org.hailfreq.schedule";
 export const ROSTER_EVENT = "org.hailfreq.roster";
 
 // ---------------------------------------------------------------------------
@@ -10,25 +13,41 @@ export const ROSTER_EVENT = "org.hailfreq.roster";
 // ---------------------------------------------------------------------------
 
 /**
- * Map raw state-event content to an Operation, given the room ID.
- * Does NOT validate that required fields are present — callers must guard.
+ * Verify the operation sender before trusting either schedule source.
  */
 function contentToOperation(
   operationId: string,
   content: Record<string, unknown>,
+  sender: string | undefined,
+  room?: Room,
 ): Operation {
   const knownStates = Object.values(OperationState) as string[];
-  if (!knownStates.includes(String(content.state))) {
+  if (typeof content.state !== "string" || !knownStates.includes(content.state)) {
     throw new Error(`[operations] Unknown operation state: ${content.state}`);
   }
 
+  const commander = content.commanderId;
+  if (typeof commander !== "string" || !commander.startsWith("@") || sender !== commander) {
+    throw new Error("[operations] Operation sender does not match commander");
+  }
+
+  // Never rewrite the operation event for a calendar edit: its ID is part
+  // of the authorization epoch for live voice. Accept only the commander's key.
+  let start = startInstant(content.scheduledStart, true);
+  if (room) {
+    const override = room.currentState.getStateEvents(SCHEDULE_EVENT as any, commander);
+    if (override?.getSender() === commander) {
+      const value = override.getContent().scheduledStart;
+      start = value === null ? undefined : startInstant(value, true) ?? start;
+    }
+  }
   return {
     id: operationId,
     name: String(content.name ?? ""),
     description: String(content.description ?? ""),
     state: content.state as OperationState,
-    commanderId: String(content.commanderId ?? ""),
-    scheduledStart: content.scheduledStart as string | undefined,
+    commanderId: commander,
+    scheduledStart: start?.toISOString(),
     actualStart: content.actualStart as string | undefined,
     actualEnd: content.actualEnd as string | undefined,
   };
@@ -67,6 +86,7 @@ export async function createOperation(
   name: string,
   description: string,
   scheduledStart?: string,
+  attendance = false,
 ): Promise<Operation> {
   const commanderId = (client as any).getUserId() as string;
   const createdAt = new Date().toISOString();
@@ -83,10 +103,14 @@ export async function createOperation(
     opContent.scheduledStart = scheduledStart;
   }
 
+  if (attendance) opContent.attendance = true;
+
   const create = await (client as any).createRoom({
     preset: "private_chat" as any,
     name,
     creation_content: { type: "m.space" },
+    // Private chat otherwise allows ordinary members to invite. Preserve event rules.
+    power_level_content_override: { invite: 100 },
     initial_state: [
       {
         type: "m.room.encryption",
@@ -103,7 +127,23 @@ export async function createOperation(
 
   const operationId: string = create.room_id;
 
-  return contentToOperation(operationId, opContent);
+  // Never replace the server's event rules with a partial createRoom override.
+  // This is opt-in, only in a brand new Space, before inviting anyone.
+  if (attendance) {
+    try {
+      const rules = await client.getStateEvent(operationId, "m.room.power_levels" as any, "");
+      if (rules && typeof rules.events === "object" && rules.events !== null && !Array.isArray(rules.events) &&
+          !Object.hasOwn(rules.events, ATTENDANCE_EVENT)) {
+        await client.sendStateEvent(operationId, "m.room.power_levels" as any, {
+          ...rules, events: { ...rules.events, [ATTENDANCE_EVENT]: 0 },
+        }, "");
+      }
+    } catch {
+      // The Space already exists. Never retry creation. The desk checks the
+      // synced power rule and reports unavailable rather than claiming success.
+    }
+  }
+  return contentToOperation(operationId, opContent, commanderId);
 }
 
 /**
@@ -128,7 +168,7 @@ export async function getOperation(
     );
   }
 
-  return contentToOperation(operationId, ev.getContent() as Record<string, unknown>);
+  return contentToOperation(operationId, ev.getContent(), ev.getSender?.(), room);
 }
 
 /**
@@ -136,13 +176,19 @@ export async function getOperation(
  * org.hailfreq.operation state event, mapped to Operation objects.
  */
 export function listOperations(client: MatrixClient): Operation[] {
-  const rooms = (client as any).getRooms() as any[];
+  const rooms = client.getRooms();
   const ops: Operation[] = [];
 
   for (const room of rooms) {
-    const ev = room.currentState.getStateEvents(OPERATION_EVENT, "");
+    if (room.getMyMembership() !== "join") continue;
+    const ev = room.currentState.getStateEvents(OPERATION_EVENT as any, "");
     if (!ev) continue;
-    ops.push(contentToOperation(room.roomId as string, ev.getContent() as Record<string, unknown>));
+    try {
+      ops.push(contentToOperation(room.roomId, ev.getContent(), ev.getSender?.(), room));
+    } catch {
+      // One malformed or newer room must not take down the whole selector.
+      continue;
+    }
   }
 
   return ops;
@@ -289,7 +335,8 @@ export async function updateRosterEntry(
 }
 
 /**
- * Invite a list of users to the operation Space.
+ * @deprecated Legacy enrollment writes to the roster and can interrupt live radio.
+ * For invitation-only flows use crewReview and sendCrewInvites in crewInvitations.ts.
  * For each user:
  *   - Calls client.invite(operationId, userId)
  *   - Adds a pending roster entry (userName from profile if cheaply available)
@@ -358,4 +405,24 @@ export async function inviteToOperation(
       `[operations] Failed to invite the following users to operation ${operationId}: ${failures.join(", ")}`,
     );
   }
+}
+
+export function canSchedule(client: MatrixClient, op: Operation) {
+  const me = client.getUserId();
+  const room = client.getRoom(op.id);
+  if (!me || !room || me !== op.commanderId || room.getMyMembership() !== "join") return false;
+  const event = room.currentState.getStateEvents(OPERATION_EVENT as any, "");
+  const content = event?.getContent();
+  return event?.getSender() === me && content?.commanderId === me &&
+    [OperationState.PLANNING, OperationState.ACTIVE].includes(content.state) &&
+    room.currentState.maySendStateEvent(SCHEDULE_EVENT, me);
+}
+
+export async function setOperationStart(client: MatrixClient, op: Operation, start: string | null) {
+  const current = await getOperation(client, op.id);
+  if (!canSchedule(client, op) || current.scheduledStart !== op.scheduledStart)
+    throw Error("Access or schedule changed");
+  const date = startInstant(start, true);
+  if (start !== null && (!date || +date <= Date.now())) throw Error("Invalid start");
+  await client.sendStateEvent(op.id, SCHEDULE_EVENT as any, { scheduledStart: date?.toISOString() ?? null }, op.commanderId);
 }

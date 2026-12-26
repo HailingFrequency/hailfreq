@@ -237,6 +237,15 @@ test("a delayed orders subscription uses a fresh grant, with no listener transmi
     ...plan,
     routes: [route, { ...orders, token: "new" }],
   });
+  await expect(
+    session.verify({
+      ...plan,
+      routes: [
+        route,
+        { ...orders, receiveFrom: ["@other:test"], token: "bad" },
+      ],
+    }),
+  ).rejects.toThrow("Assignment changed");
   await session.monitor();
   expect(radio.join.mock.calls.at(-1)?.[0].token).toBe("new");
   await session.press(orders);

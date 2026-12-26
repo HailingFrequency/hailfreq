@@ -4,6 +4,7 @@ import type { BridgeConfig, FocusedAppPttSettings, ServerEntry } from "@shared/t
 import type { BridgeRunnerStatus } from "../bridge/types";
 import { Button } from "../components/Button";
 import { StationPanel } from "../components/StationPanel";
+import { FleetOrganizations } from "../components/FleetOrganizations";
 import { StationInvites } from "../components/StationSetup";
 import { NetListPanel } from "../components/NetListPanel";
 import { CreateNetDialog } from "../components/CreateNetDialog";
@@ -21,7 +22,9 @@ import { ChannelType } from "../matrix/channelTypes";
 import type { HierarchyNode } from "../matrix/hierarchyTypes";
 import type { Operation } from "../matrix/operationTypes";
 import { buildLoungeTree, buildOperationTree } from "../matrix/hierarchyBuilder";
-import { listOperations, getRoster } from "../matrix/operations";
+import { OperationCalendar } from "../components/OperationCalendar";
+import { crewTarget } from "../matrix/crewInvitations";
+import { listOperations, canSchedule, setOperationStart } from "../matrix/operations";
 import { watchOperationActivation, placeUserInOperation } from "../matrix/autoPlacement";
 import { AdminBoard } from "./AdminBoard";
 import {
@@ -130,8 +133,9 @@ export function Home({
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [creatingOp, setCreatingOp] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [rosterUserIds, setRosterUserIds] = useState<ReadonlySet<string>>(new Set());
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [organizationsOpen, setOrganizationsOpen] = useState(false);
+  const [inviteFor, setInviteFor] = useState<{ id: string; organization?: string } | null>(null);
 
   // Operations list for the rail selector — refreshed on Matrix state changes
   // (operation create/activate) and on dialog close.
@@ -169,7 +173,13 @@ export function Home({
   useEffect(() => {
     const refresh = () => setOperations(listOperations(client));
     refresh();
-    return subscribeToNetsChanges(client, refresh);
+    // During invite acceptance the room state can arrive before getMyMembership changes.
+    const stop = subscribeToNetsChanges(client, refresh);
+    client.on("Room.myMembership" as any, refresh);
+    return () => {
+      stop();
+      client.off("Room.myMembership" as any, refresh);
+    };
   }, [client]);
 
   // Refresh the "Available to Join" list: rooms the local user is invited to
@@ -334,13 +344,6 @@ export function Home({
 
   function handleToggleExpand(id: string) {
     setExpandedIds((prev) => toggleExpanded(prev, id));
-  }
-
-  function handleOpenInvite() {
-    if (!selectedOperationId) return;
-    const roster = getRoster(client, selectedOperationId);
-    setRosterUserIds(new Set(roster.entries.map((e) => e.userId)));
-    setInviteOpen(true);
   }
 
   // First-run audio wizard — null while loading, false = show wizard, true = done
@@ -680,9 +683,11 @@ export function Home({
           <div className="flex-1 overflow-y-auto">
             {mode === "ops" ? (
               <>
+              <button className="mx-3 my-2 rounded-md border border-slate-700 px-4 py-2 text-sm font-semibold text-brand-400 hover:bg-slate-800" onClick={() => setCalendarOpen(true)}>Operations calendar</button>
+              <button className="mx-3 mb-2 rounded-md border border-slate-700 px-4 py-2 text-sm font-semibold text-brand-400 hover:bg-slate-800" onClick={() => setOrganizationsOpen(true)}>Fleet organizations</button>
               <StationInvites client={client} />
               {selectedOperation && voiceEngine && (
-                <button className="m-3 rounded bg-brand-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => setSelectedChannelId(null)}>Ship radio</button>
+                <button className="m-3 rounded bg-brand-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => setSelectedChannelId(null)}>Operation desk</button>
               )}
               <OperationsSidebar
                 operation={selectedOperation}
@@ -691,7 +696,7 @@ export function Home({
                 expandedIds={expandedIds}
                 onSelectChannel={setSelectedChannelId}
                 onToggleExpand={handleToggleExpand}
-                onInvite={selectedOperation ? handleOpenInvite : undefined}
+                onInvite={selectedOperation && crewTarget(client, selectedOperation.id) ? () => setInviteFor({ id: selectedOperation.id }) : undefined}
                 onCreateOperation={() => setCreatingOp(true)}
               />
               </>
@@ -735,6 +740,7 @@ export function Home({
         <div className="min-w-0 flex-1 overflow-hidden">{mainArea}</div>
 
         {/* Roster — joined members of the selected channel's net */}
+        {!(mode === "ops" && selectedOperation && !selected && voiceEngine) && (
         <div className="w-48 shrink-0 border-l border-slate-800 bg-slate-950">
           <RosterPanel
             client={client}
@@ -742,6 +748,7 @@ export function Home({
             voiceEngine={voiceEngine}
           />
         </div>
+        )}
       </div>
 
       {creating && (
@@ -750,6 +757,33 @@ export function Home({
           onClose={() => setCreating(false)}
           onCreated={(_roomId) => {
             // NetListPanel re-syncs from Matrix events; nothing else to do
+          }}
+        />
+      )}
+
+      {organizationsOpen && mode === "ops" && (
+        <FleetOrganizations key={client.getSafeUserId()} client={client} close={() => setOrganizationsOpen(false)}
+          operation={selectedOperation && crewTarget(client, selectedOperation.id) ? {
+            name: selectedOperation.name,
+            open: (organization) => {
+              setOrganizationsOpen(false);
+              setInviteFor({ id: selectedOperation.id, organization });
+            },
+          } : undefined}
+        />
+      )}
+
+      {calendarOpen && mode === "ops" && (
+        <OperationCalendar
+          key={client.getSafeUserId()}
+          operations={operations}
+          current={selectedOperationId}
+          canEdit={(op) => canSchedule(client, op)}
+          save={(op, value) => setOperationStart(client, op, value)}
+          onClose={() => setCalendarOpen(false)}
+          onOpen={(op) => {
+            if (op.id !== selectedOperationId) handleSelectOperation(op.id);
+            setCalendarOpen(false);
           }}
         />
       )}
@@ -765,15 +799,13 @@ export function Home({
         }}
       />
 
-      {inviteOpen && selectedOperation && (
+      {inviteFor && (
         <InviteToOperationModal
+          key={JSON.stringify([client.getSafeUserId(), inviteFor])}
           client={client}
-          open={inviteOpen}
-          operationId={selectedOperation.id}
-          operationName={selectedOperation.name}
-          alreadyInRoster={rosterUserIds}
-          onClose={() => setInviteOpen(false)}
-          onInvited={() => setInviteOpen(false)}
+          operationId={inviteFor.id}
+          initialOrganization={inviteFor.organization}
+          onClose={() => setInviteFor(null)}
         />
       )}
 

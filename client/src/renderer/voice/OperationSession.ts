@@ -1,5 +1,6 @@
 import type { MatrixClient } from "matrix-js-sdk";
 import type { VoiceEngine } from "./VoiceEngine";
+import { sameReview } from "./stationBrief";
 import type { ShipRadio } from "./ShipRadio";
 import { prepareFanFilter } from "../audio/fanFilter";
 import {
@@ -37,6 +38,9 @@ export class OperationSession {
   get published() {
     return this.radio.published;
   }
+  peerState(net: string, id: string) {
+    return this.radio.peerState(net, id);
+  }
   get receiving() {
     return this.radio.receiving;
   }
@@ -54,9 +58,15 @@ export class OperationSession {
       key.bytes.fill(0);
     }
   }
-  async join() {
-    for (const route of this.plan.routes)
-      if (route.publish) await this.connect(route);
+  async join(listenToOrders = false) {
+    for (const route of this.plan.routes) {
+      const listen =
+        route.kind === "orders" && !route.publish && listenToOrders;
+      if (!route.publish && !listen) continue;
+      await this.connect(route);
+      if (this.closed) return;
+      if (listen) this.ordersReady = true;
+    }
     this.ready = !this.closed;
   }
   async monitor() {
@@ -73,13 +83,7 @@ export class OperationSession {
     }
   }
   async verify(next: Assignment) {
-    if (
-      next.identity !== this.plan.identity ||
-      next.url !== this.plan.url ||
-      next.routes.map((r) => r.net).join() !==
-        this.plan.routes.map((r) => r.net).join()
-    )
-      throw Error("Assignment changed");
+    if (!sameReview(this.plan, next)) throw Error("Assignment changed");
     for (const [index, route] of next.routes.entries()) {
       this.plan.routes[index].token = route.token;
       if (!this.keys.has(route.net)) continue;

@@ -49,12 +49,14 @@ function setup(
 ) {
   const entries = previousIds.map((userId) => ({ userId, status: "pending" }));
   const room = {
+    isSpaceRoom: () => true,
     getJoinedMembers: () =>
       [me, pilot, "@gunner:test"].map((userId) => ({ userId })),
     getMyMembership: () => "join",
     getMember: () => ({ membership: "join", powerLevel: 100 }),
     currentState: {
       getStateEvents: (type: string) => ({
+        getSender: () => me,
         getContent: () =>
           type === "org.hailfreq.roster"
             ? { entries }
@@ -62,13 +64,16 @@ function setup(
       }),
     },
   };
+  const organization = { ...room };
   return {
     getUserId: () => me,
     getRooms: () => rooms,
     getRoom: (id: string) =>
-      [op, org, "!" + "Z".repeat(43)].includes(id)
-        ? room
-        : (rooms.find((r) => r.roomId === id) ?? null),
+      id === org
+        ? organization
+        : [op, "!" + "Z".repeat(43)].includes(id)
+          ? room
+          : (rooms.find((r) => r.roomId === id) ?? null),
     entries,
     getDomain: () => "test",
     createRoom: vi.fn(async () => ({ room_id: "!new:test" })),
@@ -140,7 +145,7 @@ test("offer only joined private Megolm rooms with joined history and a key lead"
     }),
     circuit("invalid"),
   ]);
-  expect(html.match(/<option value="[^"]+"/g)).toEqual([
+  expect(html.match(/<option value="![^"]+"/g)).toEqual([
     '<option value="!eligible:test"',
   ]);
 });
@@ -240,6 +245,7 @@ test("a stale crew ID stays visible but is not presented as a match", () => {
   const html = view([circuit("!replacement:test")]);
   expect(html).toContain('value="!flag:test"');
   expect(html).toContain("This crew room ID does not match");
+  expect(html).toContain("Clear crew selection");
   expect(html).toContain('<option value="!replacement:test">');
 });
 test("reject a pending invite even if the cached invite count is stale", async () => {
@@ -361,4 +367,223 @@ test("publish active assignment only after organization link and roster; reject 
     ),
   ).rejects.toThrow();
   expect(client.sendStateEvent).toHaveBeenCalledTimes(3);
+});
+test("assign crew includes the visual fleet editor and explicit, non-authorizing leadership choices", () => {
+  const html = view([], rows);
+  for (const label of [
+    "New ship name",
+    "Move @helm:test",
+    "Role for @helm:test",
+    "Orders for @helm:test",
+    "Room for Escort",
+  ])
+    expect(html).toContain(`aria-label="${label}"`);
+  expect(html).toContain("Ship lead");
+  expect(html).toContain("Squad lead");
+  expect(html).not.toContain(`aria-label="Orders for ${me}"`);
+});
+test("invalid role labels are rejected before writes; standby clears roles", async () => {
+  const client = setup(["@old:test"]);
+  Object.assign(client.entries[0], { role: "Ship lead" });
+  await expect(
+    assignStations(
+      client as any,
+      op,
+      org,
+      [rows[0], { ...rows[1], role: "x".repeat(81) }],
+      "!command:test",
+    ),
+  ).rejects.toThrow(/role/i);
+  expect(client.sendStateEvent).not.toHaveBeenCalled();
+  await assignStations(
+    client as any,
+    op,
+    org,
+    [rows[0], { ...rows[1], role: "Squad lead", orders: false }],
+    "",
+  );
+  const saved = client.sendStateEvent.mock.calls[1][2].entries;
+  expect(saved[1]).toMatchObject({ role: "Squad lead", orders: false });
+  expect(saved[2]).toMatchObject({
+    role: "",
+    orders: false,
+    status: "pending",
+  });
+});
+import * as radioSetup from "../../src/renderer/matrix/stationSetup";
+test("preflight is read-only, reports remote checks separately and catches a late invite", async () => {
+  const client = setup();
+  const check = () =>
+    radioSetup.fleetPreflight(client as any, op, org, rows, "!command:test");
+  expect(check()).toMatchObject({
+    blocked: "",
+    remote: ["Escort"],
+    assigned: 2,
+  });
+  client.getRooms()[1].getMembersWithMembership = () => [
+    { userId: "@other:test" },
+  ];
+  expect(check().blocked).toMatch(/orders room/i);
+  expect(client.sendStateEvent).not.toHaveBeenCalled();
+  expect(client.createRoom).not.toHaveBeenCalled();
+});
+test.each(["completed", "archived"])(
+  "cannot reactivate a %s operation from an old draft",
+  async (state) => {
+    const client = setup([], state);
+    await expect(
+      assignStations(client as any, op, org, rows, "!command:test"),
+    ).rejects.toThrow(/planning or active/i);
+    expect(client.sendStateEvent).not.toHaveBeenCalled();
+  },
+);
+test.each(["crew", "orders"] as const)(
+  "proposes only the exact %s audience and creates nothing until explicitly confirmed",
+  async (kind) => {
+    const client = setup();
+    const team = [...rows, { ...rows[0], userId: "@gunner:test" }];
+    const plan = radioSetup.roomProposal(team, me, kind)!;
+    expect(plan.members).toEqual(
+      kind === "orders" ? [me, pilot] : [me, "@gunner:test"],
+    );
+    expect(client.createRoom).not.toHaveBeenCalled();
+    await radioSetup.createPlannedRoom(client as any, op, org, team, plan);
+    expect(client.createRoom).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invite: plan.members.slice(1),
+        preset: "private_chat",
+      }),
+    );
+    expect(client.sendStateEvent).not.toHaveBeenCalled();
+  },
+);
+test.each([
+  "stale",
+  "left",
+  "wrong sender",
+  "not admin",
+  "non-space",
+  "duplicate",
+  "closed",
+  "self only",
+  "changed account",
+])("reject %s before making a room or inviting anyone", async (reason) => {
+  const client = setup();
+  const draft = rows.map((r) => ({ ...r }));
+  const plan = radioSetup.roomProposal(draft, me, "orders")!;
+  const room = client.getRoom(op)! as any;
+  if (reason === "stale") draft[1].orders = false;
+  if (reason === "left")
+    room.getMember = (id: string) => ({
+      membership: id === pilot ? "leave" : "join",
+      powerLevel: 100,
+    });
+  if (reason === "wrong sender")
+    room.currentState.getStateEvents = () => ({
+      getContent: () => ({ state: "planning", commanderId: me }),
+      getSender: () => pilot,
+    });
+  if (reason === "not admin")
+    room.getMember = () => ({ membership: "join", powerLevel: 0 });
+  if (reason === "non-space") room.isSpaceRoom = () => false;
+  if (reason === "duplicate") draft.push(rows[1]);
+  if (reason === "closed")
+    room.currentState.getStateEvents = () => ({
+      getContent: () => ({ state: "completed", commanderId: me }),
+      getSender: () => me,
+    });
+  if (reason === "self only") plan.members = [me];
+  if (reason === "changed account") client.getUserId = () => pilot;
+  await expect(
+    radioSetup.createPlannedRoom(client as any, op, org, draft, plan),
+  ).rejects.toThrow();
+  expect(client.createRoom).not.toHaveBeenCalled();
+});
+test("planner guides a commander without treating pasted IDs as verified", () => {
+  const html = view([], rows);
+  expect(html).toContain('aria-label="Fleet preflight"');
+  expect(html).toContain("Choose an organization above the fleet.");
+  expect(html).toContain("Verified by the server at assignment check");
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Activate roster/);
+});
+test("never invite a vanished checkbox recipient from the manual crew form", async () => {
+  const client = setup();
+  const space = client.getRoom(op) as any;
+  space.getMember = (id: string) => ({
+    membership: id === pilot ? "leave" : "join",
+  });
+  await expect(
+    createCircuit(client as any, "Escort", [pilot], op),
+  ).rejects.toThrow(/member/i);
+  expect(client.createRoom).not.toHaveBeenCalled();
+});
+test("preflight explains what to do before the first room is created", () => {
+  const client = setup();
+  const draft = rows.map((r) => ({ ...r, circuitId: "", orders: false }));
+  expect(
+    radioSetup.fleetPreflight(client as any, op, org, draft, "").blocked,
+  ).toContain("Review crew room");
+  draft[0].circuitId = rows[0].circuitId;
+  expect(
+    radioSetup.fleetPreflight(client as any, op, org, draft, "").blocked,
+  ).toContain("Escort");
+});
+test("the organization and the operation must both be spaces with a trusted commander before activation", async () => {
+  const client = setup();
+  const space = client.getRoom(op) as any;
+  space.currentState.getStateEvents = () => ({
+    getContent: () => ({ state: "active", commanderId: me }),
+    getSender: () => pilot,
+  });
+  await expect(
+    assignStations(client as any, op, org, rows, "!command:test"),
+  ).rejects.toThrow(/Commander/);
+  expect(client.sendStateEvent).not.toHaveBeenCalled();
+});
+test.each(["x".repeat(81), "Polaris\nFake"])(
+  "an invalid ship never points to an unavailable Review button",
+  async (shipId) => {
+    const client = setup();
+    const bad = [{ ...rows[0], shipId, circuitId: "" }];
+    expect(
+      radioSetup.fleetPreflight(client as any, op, org, bad, "").blocked,
+    ).toMatch(/ship name/i);
+    expect(radioSetup.roomProposal(bad, me, "crew")).toBeUndefined();
+    await expect(
+      assignStations(client as any, op, org, [{ ...rows[0], shipId }], ""),
+    ).rejects.toThrow(/ship name/i);
+    expect(client.sendStateEvent).not.toHaveBeenCalled();
+  },
+);
+test("a late departure from only the organization blocks activation and invitations", async () => {
+  const client = setup();
+  const space = client.getRoom(org)! as any;
+  expect(space).not.toBe(client.getRoom(op));
+  const check = () =>
+    radioSetup.fleetPreflight(client as any, op, org, rows, "!command:test");
+  const seen = radioSetup.roomProposal(rows, me, "orders")!;
+  expect(check().blocked).toBe("");
+  space.getMember = (id: string) => ({
+    membership: id === pilot ? "leave" : "join",
+    powerLevel: 100,
+  });
+  expect(client.getRoom(op)?.getMember()).toMatchObject({ membership: "join" });
+  expect(check().blocked).toContain(pilot);
+  await expect(
+    radioSetup.createPlannedRoom(client as any, op, org, rows, seen),
+  ).rejects.toThrow();
+  await expect(
+    assignStations(client as any, op, org, rows, "!command:test"),
+  ).rejects.toThrow();
+  expect(client.createRoom).not.toHaveBeenCalled();
+  expect(client.sendStateEvent).not.toHaveBeenCalled();
+});
+test("activation and the reason it is locked belong in the same preflight panel", () => {
+  const html = view([], rows)
+    .split('aria-label="Fleet preflight"')[1]
+    .split("</section>")[0];
+  expect(html).toContain("Before you can activate");
+  expect(html).toContain("Activate roster");
+  expect(html).not.toContain("Paste the room ID");
+  expect(html).toContain("Room ID supplied");
 });

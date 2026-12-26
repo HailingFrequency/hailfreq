@@ -13,6 +13,13 @@ import {
   requestStation,
   waitForStationSync,
 } from "../voice/operationRadio";
+import { getRoster } from "../matrix/operations";
+import { OperationDesk, type DeskView } from "./OperationDesk";
+import { readRollCall, sendReply, subscribeRollCall } from "../matrix/rollCall";
+import { radioFrame } from "../voice/radioFrame";
+import { JoinBrief } from "./StationBrief";
+import { sameReview } from "../voice/stationBrief";
+import { StationRoster } from "./StationRoster";
 import { StationSetup } from "./StationSetup";
 import { StationShortcuts } from "./StationShortcuts";
 import { StationMixerPanel } from "./StationMixerPanel";
@@ -75,6 +82,8 @@ export function StationPanel({
   operation: Operation;
   engine: VoiceEngine;
 }) {
+  const [view, setView] = useState<DeskView>("Roll call");
+  const [listenOnJoin, setListenOnJoin] = useState(false);
   const [plan, setPlan] = useState<Assignment>();
   const [status, setStatus] = useState("Disconnected · microphone off");
   const [busy, setBusy] = useState(false);
@@ -87,6 +96,10 @@ export function StationPanel({
     }
   });
   const [, refresh] = useReducer((x) => x + 1, 0);
+  useEffect(
+    () => subscribeRollCall(client, operation.id, refresh),
+    [client, operation.id],
+  );
   const current = useRef<OperationSession | null>(null);
   const preparing = useRef<Assignment | null>(null);
   const held = useRef<number | StationRoute | null>(null);
@@ -110,6 +123,7 @@ export function StationPanel({
     current.current?.close();
     current.current = null;
     setPlan(undefined);
+    setListenOnJoin(false);
     setBusy(false);
     setStatus(message);
   }
@@ -171,10 +185,15 @@ export function StationPanel({
         }
         return;
       }
+      if (action === "check") {
+        // Withdraw the old review immediately, even if the request stalls.
+        setListenOnJoin(false);
+        setPlan(undefined);
+        setStatus("Checking assignment · microphone off");
+      }
       const next = await requestStation(client, operation.id);
       if (epoch.current !== attempt) return;
       if (action === "check") {
-        setPlan(undefined);
         setStatus("Syncing assignment and circuits · microphone off");
         try {
           await waitForStationSync(
@@ -194,15 +213,15 @@ export function StationPanel({
         setStatus("Assignment verified · join muted");
         return;
       }
-      setPlan(next);
-      if (
-        !plan ||
-        next.routes.map((r) => r.net).join() !==
-          plan.routes.map((r) => r.net).join()
-      ) {
-        setStatus("Roster changed. Review your audience.");
+      if (!plan || !sameReview(plan, next)) {
+        setPlan(undefined);
+        setListenOnJoin(false);
+        setStatus(
+          "Assignment changed · check assignment again to review your audience.",
+        );
         return;
       }
+      setPlan(next);
       preparing.current = next;
       const active = () => epoch.current === attempt;
       if (action === "issue" && route) {
@@ -250,7 +269,7 @@ export function StationPanel({
           fail,
         );
         // Keep the exact route objects bound to this session.
-        await current.current.join();
+        await current.current.join(listenOnJoin);
         if (epoch.current === attempt) setStatus("Connected · encrypted");
       } catch (error) {
         lease.release();
@@ -301,140 +320,47 @@ export function StationPanel({
       });
     refresh();
   }
+  const roll = readRollCall(client, operation);
   return (
-    <section className="h-full overflow-y-auto bg-slate-950 p-6 text-sm text-slate-200">
-      <div className="mx-auto max-w-2xl space-y-5">
-        <div>
-          <p className="text-xs uppercase tracking-widest text-brand-400">
-            Ship radio · experimental
-          </p>
-          <h2 className="mt-1 text-2xl font-semibold">{operation.name}</h2>
-          <p role="status" className="mt-2 text-slate-400">
-            {status}
-          </p>
-        </div>
-        {plan && (
-          <div className="space-y-3">
-            <p className="break-all">
-              {plan.ship} · {plan.identity}
-            </p>
-            {plan.routes.map((route) => (
-              <article
-                key={route.net}
-                className="space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4"
-              >
-                <div className="flex justify-between">
-                  <strong className="uppercase">{route.kind}</strong>
-                  <span className="text-brand-300">
-                    {session?.tx === route.net
-                      ? "TRANSMITTING"
-                      : route.publish
-                        ? "Talk"
-                        : "Listen only"}
-                  </span>
-                </div>
-                <p className="break-all text-slate-300">
-                  {route.publish
-                    ? "Audience: " +
-                      (route.audience.join(", ") || "No other crew")
-                    : "From: " + route.receiveFrom.join(", ")}
-                </p>
-                {!session && (
-                  <p className="break-all text-xs text-slate-400">
-                    Key lead: {route.authority}
-                  </p>
-                )}
-                {!session && route.authority === plan.identity && (
-                  <button
-                    className={button}
-                    disabled={busy}
-                    onClick={() => void act("issue", route)}
-                  >
-                    Issue new {route.kind} key
-                  </button>
-                )}
-                {session?.ready && !route.publish && (
-                  <button
-                    className={button}
-                    disabled={busy}
-                    onClick={() => void act("monitor")}
-                  >
-                    {session.monitoring
-                      ? "Stop listening to orders"
-                      : "Listen to orders"}
-                  </button>
-                )}
-                {session?.ready && route.publish && (
-                  <button
-                    className={button + " touch-none select-none"}
-                    disabled={session.muted}
-                    onPointerDown={(e) =>
-                      handleTalkPointerDown(e, (id) => press(route, id))
-                    }
-                    onLostPointerCapture={(e) => {
-                      if (held.current === e.pointerId) release();
-                    }}
-                    onPointerUp={(e) => {
-                      if (held.current === e.pointerId) release();
-                    }}
-                    onPointerCancel={(e) => {
-                      if (held.current === e.pointerId) release();
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === " ") {
-                        e.preventDefault();
-                        if (!e.repeat) press(route, -1);
-                      }
-                    }}
-                    onKeyUp={(e) => {
-                      if (e.key === " " && held.current === -1) release();
-                    }}
-                    onBlur={releaseLocal}
-                  >
-                    Hold to talk · {route.kind}
-                  </button>
-                )}
-              </article>
-            ))}{" "}
-          </div>
-        )}
-        {session?.ready && (
-          <div className="space-y-1">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={suppressFans}
-                disabled={busy || !!session.mic}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  setSuppressFans(enabled);
-                  try {
-                    localStorage.setItem(fanPreference, enabled ? "on" : "off");
-                  } catch {
-                    /* Session-only preference if storage is blocked. */
-                  }
-                }}
-              />
-              Extra fan suppression
-            </label>
-            <p className="text-xs text-slate-400">
-              {session.mic
-                ? "Leave and rejoin to change microphone filtering."
-                : "Reduces steady noise locally while you talk. May soften quiet speech."}
-            </p>
-          </div>
-        )}
+    <OperationDesk
+      operation={operation}
+      roll={roll}
+      view={session && view === "Fleet setup" ? "Radio desk" : view}
+      change={(next) => {
+        if (busy && next === "Fleet setup") return;
+        releaseLocal();
+        setView(next);
+      }}
+      respond={async (reply, check, preference) => {
+        if (!roll) throw Error("Roll call unavailable");
+        await sendReply(client, operation, roll, reply, check, preference);
+      }}
+      status={status}
+      transmission={
+        session?.ready
+          ? `${session.plan.ship} · ${radioFrame(session).status}`
+          : undefined
+      }
+      setup={
+        !session && (
+          <StationSetup client={client} operation={operation} roll={roll} />
+        )
+      }
+      actions={
         <div className="flex flex-wrap gap-2">
           {!session && (
             <button
               className={button}
               disabled={busy}
-              onClick={() => void act("check")}
+              onClick={() => {
+                setView("Radio desk");
+                void act("check");
+              }}
             >
               Check assignment
             </button>
           )}
-          {!session && plan && (
+          {!session && plan && view === "Radio desk" && (
             <button
               className={button}
               disabled={busy}
@@ -470,33 +396,163 @@ export function StationPanel({
             </button>
           )}
         </div>
-        {session?.ready && session.mixer && (
-          <StationMixerPanel
-            mixer={session.mixer}
-            listener={session.plan.identity}
-            speakers={[...new Set(session.plan.routes.flatMap(r => r.receiveFrom))]}
-            hasOrders={session.plan.routes.some(r => r.kind === "orders" && !r.publish)}
-            priorityFailed={priorityFailed}
-          />
-        )}
-        {session?.ready &&
-          typeof window.hailfreq?.onHudClosed === "function" && (
-            <RadioHud session={session} />
+      }
+      radio={
+        <>
+          {!plan && !session && (
+            <p>
+              Check your assignment to see who you can talk to. This does not
+              open your microphone.
+            </p>
           )}
-        {session?.ready && (
-          <StationShortcuts
-            session={session}
-            press={press}
-            release={releaseGlobal}
-          />
-        )}
-        <p className="text-xs text-slate-400">
-          Join muted creates missing keys for circuits you lead. Review your
-          audience first. Leaving this panel disconnects your radio. New keys
-          require everyone on that circuit to rejoin.
-        </p>
-        {!session && <StationSetup client={client} operation={operation} />}
-      </div>
-    </section>
+          {plan && !session && (
+            <JoinBrief
+              plan={plan}
+              roster={getRoster(client, operation.id).entries}
+              busy={busy}
+              listen={listenOnJoin}
+              onListen={setListenOnJoin}
+              issue={(route) => void act("issue", route)}
+            />
+          )}
+          {plan && session && (
+            <div className="space-y-3">
+              <p className="break-all">
+                {plan.ship} · {plan.identity}
+              </p>
+              {plan.routes.map((route) => (
+                <article
+                  key={route.net}
+                  className="space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4"
+                >
+                  <div className="flex justify-between">
+                    <strong className="uppercase">{route.kind}</strong>
+                    <span className="text-brand-300">
+                      {session?.tx === route.net
+                        ? "TRANSMITTING"
+                        : route.publish
+                          ? "Talk"
+                          : "Listen only"}
+                    </span>
+                  </div>
+                  <p className="break-all text-slate-300">
+                    {route.publish
+                      ? "Audience: " +
+                        (route.audience.join(", ") || "No other crew")
+                      : "From: " + route.receiveFrom.join(", ")}
+                  </p>
+                  {session?.ready && !route.publish && (
+                    <button
+                      className={button}
+                      disabled={busy}
+                      onClick={() => void act("monitor")}
+                    >
+                      {session.monitoring
+                        ? "Stop listening to orders"
+                        : "Listen to orders"}
+                    </button>
+                  )}
+                  {session?.ready && route.publish && (
+                    <button
+                      className={button + " touch-none select-none"}
+                      disabled={session.muted}
+                      onPointerDown={(e) =>
+                        handleTalkPointerDown(e, (id) => press(route, id))
+                      }
+                      onLostPointerCapture={(e) => {
+                        if (held.current === e.pointerId) release();
+                      }}
+                      onPointerUp={(e) => {
+                        if (held.current === e.pointerId) release();
+                      }}
+                      onPointerCancel={(e) => {
+                        if (held.current === e.pointerId) release();
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === " ") {
+                          e.preventDefault();
+                          if (!e.repeat) press(route, -1);
+                        }
+                      }}
+                      onKeyUp={(e) => {
+                        if (e.key === " " && held.current === -1) release();
+                      }}
+                      onBlur={releaseLocal}
+                    >
+                      Hold to talk · {route.kind}
+                    </button>
+                  )}
+                </article>
+              ))}{" "}
+            </div>
+          )}
+          {session?.ready && (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={suppressFans}
+                  disabled={busy || !!session.mic}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    setSuppressFans(enabled);
+                    try {
+                      localStorage.setItem(
+                        fanPreference,
+                        enabled ? "on" : "off",
+                      );
+                    } catch {
+                      /* Session-only preference if storage is blocked. */
+                    }
+                  }}
+                />
+                Extra fan suppression
+              </label>
+              <p className="text-xs text-slate-400">
+                {session.mic
+                  ? "Leave and rejoin to change microphone filtering."
+                  : "Reduces steady noise locally while you talk. May soften quiet speech."}
+              </p>
+            </div>
+          )}
+          {session?.ready && (
+            <StationRoster
+              session={session}
+              roster={getRoster(client, operation.id).entries}
+            />
+          )}
+          {session?.ready && session.mixer && (
+            <StationMixerPanel
+              mixer={session.mixer}
+              listener={session.plan.identity}
+              speakers={[
+                ...new Set(session.plan.routes.flatMap((r) => r.receiveFrom)),
+              ]}
+              hasOrders={session.plan.routes.some(
+                (r) => r.kind === "orders" && !r.publish,
+              )}
+              priorityFailed={priorityFailed}
+            />
+          )}
+          {session?.ready &&
+            typeof window.hailfreq?.onHudClosed === "function" && (
+              <RadioHud session={session} />
+            )}
+          {session?.ready && (
+            <StationShortcuts
+              session={session}
+              press={press}
+              release={releaseGlobal}
+            />
+          )}
+          <p className="text-xs text-slate-400">
+            Join muted creates missing keys for circuits you lead. Review your
+            audience first. Switching to Roll call keeps you connected. Leaving
+            the operation desk disconnects your radio. New keys require everyone
+            on that circuit to rejoin.
+          </p>
+        </>
+      }
+    />
   );
 }

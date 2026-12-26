@@ -12,17 +12,20 @@ import type { Assignment } from "../../src/renderer/voice/operationRadio";
 
 test("Matrix invitations are visible before selecting an operation", () => {
   const client = {
+    getUserId: () => "@pilot:test",
     getRooms: () =>
       ["invite", "join"].map((status) => ({
         roomId: "!" + status + ":test",
         name: status,
         getMyMembership: () => status,
+        currentState: { getStateEvents: () => ({ getSender: () => "@lead:test" }) },
       })),
   };
   const html = renderToStaticMarkup(
     createElement(StationInvites, { client: client as any }),
   );
   expect(html).toContain("Accept invite");
+  expect(html).toContain("@lead:test");
   expect(html).toContain("!invite:test");
   expect(html).not.toContain("!join:test");
 });

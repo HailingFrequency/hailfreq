@@ -21,7 +21,7 @@ export async function searchUsers(
     },
     body: JSON.stringify({ search_term: searchTerm, limit }),
   });
-  if (!resp.ok) return [];
+  if (!resp.ok) throw new Error("Directory search unavailable");
   const body = (await resp.json()) as {
     results?: Array<{ user_id: string; display_name?: string; avatar_url?: string }>;
   };

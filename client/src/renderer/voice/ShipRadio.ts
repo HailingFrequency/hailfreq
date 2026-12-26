@@ -32,6 +32,16 @@ export class ShipRadio {
   get receiving() {
     return [...this.incoming];
   }
+  // Presence is scoped to a granted circuit, never inferred from a Matrix
+  // membership or an operator's job title. A held PTT can carry silence.
+  peerState(net: string, id: string) {
+    const link = this.links.get(net);
+    if (this.blocked || !link || !(link.grant.receiveFrom.includes(id) || link.grant.audience.includes(id))) return "Not seen";
+    const peer = link.connection.rawRoom.remoteParticipants.get(id);
+    if (!peer) return "Not seen";
+    if (!this.receiving.some(r => r.net === net && r.from === id)) return "Connected";
+    return peer.isSpeaking ? "Speaking" : "Receiving";
+  }
   private pending: Promise<void> = Promise.resolve();
   private active?: { net: string; track: MediaStreamTrack; published: boolean };
   private blocked = false;
@@ -71,6 +81,12 @@ export class ShipRadio {
     const select = (pub: RemoteTrackPublication, peer: RemoteParticipant) => {
       if (!closing && !this.blocked && allowed(pub, peer)) pub.setSubscribed(true);
     };
+    const refreshPeers = () => {
+      if (!closing && !this.blocked) this.opts.receptionChanged?.();
+    };
+    room.on(RoomEvent.ParticipantConnected, refreshPeers);
+    room.on(RoomEvent.ParticipantDisconnected, refreshPeers);
+    room.on(RoomEvent.ActiveSpeakersChanged, refreshPeers);
     room.on(RoomEvent.TrackPublished, select);
     room.on(RoomEvent.TrackSubscribed, (track, pub, peer) => {
       if (closing || this.blocked || !allowed(pub, peer)) {

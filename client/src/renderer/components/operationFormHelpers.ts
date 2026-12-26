@@ -1,3 +1,5 @@
+import { startInstant } from "../matrix/operationTime";
+
 /**
  * Pure logic helpers for operation form validation and member filtering.
  * These have no React/DOM dependencies and are covered by Node-environment
@@ -54,8 +56,8 @@ export function validateOperationForm(
 
   // -- scheduledStart (optional) --
   if (input.scheduledStart !== undefined) {
-    const parsed = new Date(input.scheduledStart);
-    if (isNaN(parsed.getTime())) {
+    const parsed = startInstant(input.scheduledStart);
+    if (!parsed) {
       errors.push("Scheduled start must be a valid date and time.");
     } else if (parsed.getTime() <= now.getTime()) {
       errors.push("Scheduled start must be a future date and time.");

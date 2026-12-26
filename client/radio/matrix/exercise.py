@@ -212,19 +212,22 @@ def run(url):
             page.get_by_role("button", name=text, exact=True).click()
 
         def status(page, text):
-            page.locator("[role=status]").first.filter(has_text=text).wait_for()
+            page.locator("footer [role=status]").filter(has_text=text).wait_for()
 
         for page in pages:
             page.evaluate("id=>start(id)", op)
+        click(cap, "Fleet setup")
         cap.get_by_text("Assign crew", exact=True).click()
         cap.get_by_label("Organization", exact=True).select_option(org)
+        for ship in ["Flag", "Escort"]:
+            cap.get_by_label("New ship name").fill(ship)
+            click(cap, "Add ship")
         for i, user in enumerate(ids):
-            cap.get_by_label("Ship for " + user).fill("Flag" if i == 0 else "Escort")
-            field = cap.get_by_label("Circuit for " + user)
-            if i == 1:
-                field.fill(crew)
-                field.locator("..").get_by_role("checkbox").check()
-        click(cap, "Use " + crew + " for remaining Escort crew")
+            cap.get_by_label("Move " + user).select_option("Flag" if i == 0 else "Escort")
+        cap.get_by_label("Role for " + ids[1]).fill("Ship lead")
+        cap.get_by_label("Role for " + ids[2]).fill("Squad lead")
+        cap.get_by_label("Orders for " + ids[1]).check()
+        cap.get_by_label("Room for Escort").fill(crew)
         cap.get_by_label("Choose crew room", exact=True).select_option(flag)
         cap.get_by_label("Choose orders room", exact=True).select_option(orders)
         click(cap, "Activate roster")
@@ -236,6 +239,8 @@ def run(url):
             assert entry["circuitId"] == (flag if i == 0 else crew)
             assert entry["shipId"] == ("Flag" if i == 0 else "Escort")
             assert entry["orders"] == (i == 1)
+            if entry["role"] != ["", "Ship lead", "Squad lead"][i]:
+                raise RuntimeError("Roster role mismatch")
         for page in pages:
             page.wait_for_function("id=>activated(id)", arg=op)
             click(page, "Check assignment")

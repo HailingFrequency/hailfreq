@@ -7,6 +7,7 @@ export interface SeatInput {
   shipId: string;
   circuitId: string;
   orders: boolean;
+  role?: string;
 }
 export class StationSetupError extends Error {}
 
@@ -81,7 +82,23 @@ export async function createCircuit(
   client: MatrixClient,
   name: string,
   others: string[],
+  operationId?: string,
 ) {
+  if (operationId !== undefined) {
+    const room = client.getRoom(operationId);
+    if (
+      !room ||
+      room.getMyMembership() !== "join" ||
+      others.some(
+        (id) =>
+          room.getMember(id)?.membership !== "join" ||
+          !room.getJoinedMembers().some((member) => member.userId === id),
+      )
+    )
+      throw new StationSetupError(
+        "Operation membership changed. Clear invitees and choose the crew again.",
+      );
+  }
   if (!name.trim() || others.includes(client.getUserId() ?? ""))
     throw Error("Invalid circuit");
   const result = await client.createRoom({
@@ -104,19 +121,16 @@ export async function createCircuit(
   return result.room_id;
 }
 
-export async function assignStations(
+function commanderSpaces(
   client: MatrixClient,
   operationId: string,
   organizationId: string,
-  rows: SeatInput[],
-  ordersId: string,
 ) {
   const op = client.getRoom(operationId),
     org = client.getRoom(organizationId),
     me = client.getUserId();
-  const current = op?.currentState
-    .getStateEvents(OPERATION_EVENT as any, "")
-    ?.getContent();
+  const meta = op?.currentState.getStateEvents(OPERATION_EVENT as any, "");
+  const current = meta?.getContent();
   if (
     !me ||
     !op ||
@@ -125,22 +139,96 @@ export async function assignStations(
     !validRoomId(organizationId) ||
     operationId === organizationId ||
     current.commanderId !== me ||
+    meta?.getSender() !== me ||
     ![org, op].every(
       (room) =>
+        room.isSpaceRoom() &&
         (room.getMember(me)?.powerLevel ?? 0) >= 100 &&
         room.getMyMembership() === "join",
     )
   )
-    throw Error("Commander access required");
+    throw new StationSetupError("Commander access required");
+  if (!["planning", "active"].includes(current.state))
+    throw new StationSetupError("Use a planning or active operation.");
+  return { op, org, me, current };
+}
+
+export type RoomProposal = {
+  kind: "crew" | "orders";
+  members: string[];
+  name: string;
+};
+function validShipName(name: string) {
+  return !!name.trim() && name.length <= 80 && !/[\x00-\x1f\x7f]/.test(name);
+}
+export function roomProposal(
+  rows: SeatInput[],
+  me: string,
+  kind: RoomProposal["kind"],
+): RoomProposal | undefined {
+  const { own, crew, orders } = circuitAudiences(rows, me);
+  if (
+    !own?.shipId.trim() ||
+    rows.length > 256 ||
+    rows.some((row) => !validShipName(row.shipId)) ||
+    new Set(rows.map((r) => r.userId)).size !== rows.length
+  )
+    return;
+  const people = kind === "orders" ? orders : crew;
+  if (!people.includes(me)) return;
+  return {
+    kind,
+    members: [me, ...people.filter((id) => id !== me).sort()],
+    name: kind === "orders" ? "Orders" : `${own.shipId} crew`,
+  };
+}
+
+export async function createPlannedRoom(
+  client: MatrixClient,
+  operationId: string,
+  organizationId: string,
+  rows: SeatInput[],
+  seen: RoomProposal,
+) {
+  const { me, op, org } = commanderSpaces(client, operationId, organizationId);
+  const now = roomProposal(rows, me, seen.kind);
+  if (
+    !now ||
+    now.name !== seen.name ||
+    now.members.length !== seen.members.length ||
+    now.members.some(
+      (id, i) =>
+        id !== seen.members[i] ||
+        [op, org].some((room) => room.getMember(id)?.membership !== "join"),
+    )
+  )
+    throw new StationSetupError(
+      "Crew changed. Check both Space memberships and review the invitation again.",
+    );
+  return createCircuit(client, now.name, now.members.slice(1));
+}
+
+function prepareStations(
+  client: MatrixClient,
+  operationId: string,
+  organizationId: string,
+  rows: SeatInput[],
+  ordersId: string,
+) {
+  const { op, org, me, current } = commanderSpaces(
+    client,
+    operationId,
+    organizationId,
+  );
   const previous = getRoster(client, operationId).entries;
   const users = new Set(rows.map((row) => row.userId));
   if (!users.has(me) || users.size !== rows.length)
-    throw Error("Assign the commander and each operator once");
+    throw new StationSetupError("Assign the commander and each operator once");
   const omitted = previous.filter((entry) => !users.has(entry.userId));
   if (rows.length + omitted.length > 256)
-    throw Error("Roster cannot exceed 256 members");
+    throw new StationSetupError("Roster cannot exceed 256 members");
   if (new Set(omitted.map((entry) => entry.userId)).size !== omitted.length)
-    throw Error("Duplicate operator in pending roster");
+    throw new StationSetupError("Duplicate operator in pending roster");
   const { own, crew, orders } = circuitAudiences(rows, me);
   const command = orders.length > 0;
   if (
@@ -152,11 +240,19 @@ export async function assignStations(
     );
   const entries = rows.map((row) => {
     if (
+      row.role !== undefined &&
+      (typeof row.role !== "string" ||
+        row.role.length > 80 ||
+        /[\x00-\x1f\x7f]/.test(row.role))
+    )
+      throw new StationSetupError(
+        `${row.userId}: choose a role of at most 80 characters.`,
+      );
+    if (
       ![org, op].every(
         (room) => room.getMember(row.userId)?.membership === "join",
       ) ||
-      !row.shipId.trim() ||
-      row.shipId.length > 80 ||
+      !validShipName(row.shipId) ||
       !validRoomId(row.circuitId) ||
       [operationId, organizationId].includes(row.circuitId) ||
       (command && row.circuitId === ordersId)
@@ -208,11 +304,117 @@ export async function assignStations(
     entries.push({
       ...entry,
       status: "pending",
+      role: "",
       circuitId: "",
       shipId: "",
       orders: false,
     });
   }
+  return { current, entries, command };
+}
+
+// Run the same local checks again on activation. Other ships are private:
+// accepting an ID here does not establish membership or authorize voice.
+export function fleetPreflight(
+  client: MatrixClient,
+  operationId: string,
+  organizationId: string,
+  rows: SeatInput[],
+  ordersId: string,
+) {
+  const me = client.getUserId();
+  const seat = rows.find((row) => row.userId === me);
+  const own = seat?.shipId;
+  const remote = [
+    ...new Set(
+      rows.map((row) => row.shipId).filter((ship) => ship && ship !== own),
+    ),
+  ];
+  const summary = { remote, assigned: rows.length };
+  if (!organizationId)
+    return { ...summary, blocked: "Choose an organization above the fleet." };
+  if (!me || !seat || !own?.trim())
+    return { ...summary, blocked: "Move yourself from Standby to your ship." };
+  try {
+    const { op, org } = commanderSpaces(client, operationId, organizationId);
+    if (rows.length > 256)
+      return { ...summary, blocked: "Roster cannot exceed 256 members." };
+    for (const row of rows) {
+      if (!validShipName(row.shipId))
+        return {
+          ...summary,
+          blocked: `${row.userId}: choose a ship name with 1–80 characters and no control characters.`,
+        };
+      if (
+        [org, op].some(
+          (space) => space.getMember(row.userId)?.membership !== "join",
+        )
+      )
+        return {
+          ...summary,
+          blocked: `${row.userId} must join both the organization and the operation.`,
+        };
+    }
+    if (rows.some((row) => row.shipId === own && !row.circuitId))
+      return {
+        ...summary,
+        blocked: "Choose an existing crew room or select Review crew room.",
+      };
+    if (rows.some((row) => row.orders && row.userId !== me) && !ordersId)
+      return {
+        ...summary,
+        blocked: "Choose an existing orders room or select Review orders room.",
+      };
+    const missing = rows.find((row) => !row.circuitId);
+    if (missing)
+      return {
+        ...summary,
+        blocked: `${missing.shipId}: ask its lead for the private crew room ID.`,
+      };
+    const { crew, orders } = circuitAudiences(rows, me);
+    const pending = new Set<string>();
+    for (const [id, people] of [
+      [seat.circuitId, crew],
+      [ordersId, orders],
+    ] as const) {
+      if (!people.length || !id) continue;
+      const room = client.getRoom(id);
+      if (room?.getMyMembership() !== "join") continue;
+      for (const user of people)
+        if (room.getMember(user)?.membership === "invite") pending.add(user);
+    }
+    if (pending.size)
+      return {
+        ...summary,
+        blocked: `Waiting for acceptance: ${[...pending].join(", ")}.`,
+      };
+    prepareStations(client, operationId, organizationId, rows, ordersId);
+    return { ...summary, blocked: "" };
+  } catch (error) {
+    return {
+      ...summary,
+      blocked:
+        error instanceof StationSetupError
+          ? error.message
+          : "Cannot verify this draft. Check membership and room settings.",
+    };
+  }
+}
+
+export async function assignStations(
+  client: MatrixClient,
+  operationId: string,
+  organizationId: string,
+  rows: SeatInput[],
+  ordersId: string,
+) {
+  const { current, entries, command } = prepareStations(
+    client,
+    operationId,
+    organizationId,
+    rows,
+    ordersId,
+  );
   const send = (
     room: string,
     type: string,
