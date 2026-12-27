@@ -5,14 +5,12 @@ Do not call registration.handle recursively from Matrix event callbacks.
 """
 
 import json
-import re
 import secrets
 from pathlib import Path
 
 import hail_layout as layout
 import hail_roles as ranks
 from synapse.http.server import DirectServeJsonResource
-from synapse.types import UserID
 
 ACTIONS = layout.ACTIONS
 VOICE_PATH = "/_hailfreq/voice-check"
@@ -46,17 +44,11 @@ class VoiceCheck(DirectServeJsonResource):
                 return deny
             actor = data["actor"]
             room = data["roomId"]
-            if (
-                not isinstance(actor, str)
-                or len(actor) > 255
-                or not isinstance(room, str)
-                or not re.fullmatch(r"![!-~]{1,254}", room)
-            ):
+            if not layout.valid_id(room):
                 return deny
             svc = self.service
-            if not svc.api.is_mine(UserID.from_string(actor)):
-                return deny
-            if not ranks.active(await svc.api.get_userinfo_by_id(actor)):
+            # Apply the same canonical local-user check as the layout ACLs.
+            if not await layout.member(svc.api, actor):
                 return deny
             await ready(svc)
             result = await layout.voice_for(svc, actor, room)

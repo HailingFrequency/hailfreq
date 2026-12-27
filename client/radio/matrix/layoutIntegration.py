@@ -81,10 +81,10 @@ def test():
                 "joined_rooms"
             ]
 
-        def internal(rid):
+        def internal(rid, actor="@guest:hf.test"):
             return call(
                 origin,
-                {"roomId": rid, "actor": "@guest:hf.test"},
+                {"roomId": rid, "actor": actor},
                 secret,
                 path="/_hailfreq/voice-check",
             )
@@ -174,7 +174,18 @@ def test():
             )[0]
             == 403
         )
+        for invalid in (
+            "not-a-user-id",
+            "@:hf.test",
+            "@guest:elsewhere.test",
+            "@unknown:hf.test",
+            "@a\n:hf.test",
+        ):
+            assert internal(parent, invalid)[0] == 403, (
+                "invalid local actor must be denied, not a service failure"
+            )
         assert internal(parent)[0] == 200
+        print("PASS: voice guard denies invalid, absent and non-local actors")
         edit("set", account="@guest:hf.test", roles=[])
         assert not set(joined(peer)).intersection([parent, cid]), (
             "revoked viewer remained joined"
