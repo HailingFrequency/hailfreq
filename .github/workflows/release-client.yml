@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
 
 # Deny all by default; each job elevates only the scopes it needs.
-permissions: read-all
+permissions: {}
 
 jobs:
   build:
@@ -44,13 +44,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: client/package-lock.json
+          package-manager-cache: false
 
       - name: Install dependencies
         working-directory: client
@@ -80,11 +81,15 @@ jobs:
           subject-path: ${{ steps.artifact.outputs.path }}
 
       - name: Stage binary + provenance
+        env:
+          ARTIFACT_PATH: ${{ steps.artifact.outputs.path }}
+          ARTIFACT_NAME: ${{ steps.artifact.outputs.name }}
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
         shell: bash
         run: |
           mkdir -p staging
-          cp "${{ steps.artifact.outputs.path }}" "staging/"
-          cp "${{ steps.attest.outputs.bundle-path }}" "staging/${{ steps.artifact.outputs.name }}.intoto.jsonl"
+          cp -- "$ARTIFACT_PATH" "staging/"
+          cp -- "$BUNDLE_PATH" "staging/$ARTIFACT_NAME.intoto.jsonl"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -118,10 +123,10 @@ jobs:
         run: |
           # Idempotent: create the release if a tag was pushed without one yet,
           # then attach the binaries and their provenance bundles.
-          if ! gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
-            gh release create "${{ github.ref_name }}" \
-              --title "${{ github.ref_name }}" \
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "$GITHUB_REF_NAME" \
               --generate-notes \
               --verify-tag
           fi
-          gh release upload "${{ github.ref_name }}" dist-artifacts/* --clobber
+          gh release upload "$GITHUB_REF_NAME" dist-artifacts/* --clobber

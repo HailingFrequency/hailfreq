@@ -64,6 +64,64 @@ class AllowListTest(unittest.TestCase):
             self.assertFalse(check(ip, "GET", path, lan.ORIGIN))
 
 
+class RelayTest(unittest.IsolatedAsyncioTestCase):
+    async def test_no_http_or_websocket_redirects(self):
+        # A genuine upstream on disposable local sockets. No TCP listeners.
+        from aiohttp import web
+        from aiohttp.test_utils import make_mocked_request
+
+        gate = lan.Gate(lan.private("192.168.3.1/24"))
+        gate.peer = "192.168.3.2"
+        seen = []
+
+        async def redirect(req):
+            seen.append((req.host, req.path, req.query.getall("test", [])))
+            if req.path == "/other":
+                return web.Response(status=403)
+            return web.Response(status=302, headers={"Location": "/other"})
+
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            app = web.Application()
+            app.router.add_route("*", "/{tail:.*}", redirect)
+            runner = web.AppRunner(app, access_log=None)
+            await runner.setup()
+            try:
+                for port in ("8787", "7880"):
+                    await web.UnixSite(runner, str(folder / port)).start()
+                request, _ = lan.gateway(gate, folder)
+                headers = {"Host": lan.HOST, "Origin": lan.ORIGIN}
+                req = make_mocked_request("GET", "/phone", headers).clone(
+                    remote=gate.peer
+                )
+                with self.assertRaises(web.HTTPForbidden):
+                    await request(req)
+                headers.update(
+                    {
+                        "Connection": "upgrade",
+                        "Upgrade": "websocket",
+                        "Sec-WebSocket-Version": "13",
+                        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+                    }
+                )
+                for path in ("/rtc", "/rtc/v1"):
+                    req = make_mocked_request(
+                        "GET", path + "?test=one%2Btwo&test=three", headers
+                    ).clone(remote=gate.peer)
+                    with self.assertRaises(web.HTTPBadGateway):
+                        await request(req)
+                self.assertEqual(
+                    seen,
+                    [
+                        ("127.0.0.1:8787", "/phone", []),
+                        ("127.0.0.1:7880", "/rtc", ["one+two", "three"]),
+                        ("127.0.0.1:7880", "/rtc/v1", ["one+two", "three"]),
+                    ],
+                )
+            finally:
+                await runner.cleanup()
+
+
 class ClaimTest(unittest.TestCase):
     def test_expiry_exhaustion_and_replay(self):
         import json

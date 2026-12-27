@@ -9,7 +9,7 @@ on:
     types: [created, published]
 
 # Deny all by default; the job below elevates to contents:write only for itself.
-permissions: read-all
+permissions: {}
 
 jobs:
   attach-compose:
@@ -20,12 +20,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: ${{ github.event.release.target_commitish }}
+          persist-credentials: false
+          ref: ${{ github.sha }}
 
       - name: Upload compose.yml
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
-            server/compose.yml \
-            --clobber
+          gh release upload --clobber -- "$RELEASE_TAG" server/compose.yml

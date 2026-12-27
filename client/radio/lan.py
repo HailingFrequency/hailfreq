@@ -13,8 +13,14 @@ import tempfile
 from contextlib import suppress
 from pathlib import Path
 
-from aiohttp import ClientError, ClientSession, UnixConnector, WSMsgType, web
-from yarl import URL
+from aiohttp import (
+    ClientError,
+    ClientSession,
+    TraceConfig,
+    UnixConnector,
+    WSMsgType,
+    web,
+)
 
 
 def private(value):
@@ -87,7 +93,25 @@ def prepare(base: Path, ip: str):
 
 HOST = "127.0.0.1:18787"
 ORIGIN = "http://" + HOST
-RTC = ("/rtc", "/rtc/v1")
+# Only these exact destinations exist on the two private upstream sockets.
+RTC = {
+    "/rtc": "ws://127.0.0.1:7880/rtc",
+    "/rtc/v1": "ws://127.0.0.1:7880/rtc/v1",
+}
+HTTP_ROUTES = {
+    ("GET", "/phone"): "http://127.0.0.1:8787/phone",
+    ("GET", "/station.css"): "http://127.0.0.1:8787/station.css",
+    ("GET", "/station.js"): "http://127.0.0.1:8787/station.js",
+    ("GET", "/worker.js"): "http://127.0.0.1:8787/worker.js",
+    ("POST", "/pair"): "http://127.0.0.1:8787/pair",
+}
+
+
+async def reject_redirect(session, context, params):
+    # aiohttp.ws_connect has no allow_redirects argument. This callback runs
+    # before the client issues the next request, even for a relative Location.
+    params.response.close()
+    raise ClientError("Signaling redirects are not allowed")
 
 
 class Gate:
@@ -113,7 +137,7 @@ class Gate:
             return peer == self.peer
         if path in RTC:
             return peer == self.peer and origin == ORIGIN
-        return path in ("/phone", "/station.css", "/station.js", "/worker.js")
+        return (method, path) in HTTP_ROUTES
 
 
 async def duplex(forward, reverse):
@@ -182,15 +206,14 @@ def gateway(gate, directory):
                 ws = web.WebSocketResponse(compress=False)
                 if not ws.can_prepare(req).ok:
                     raise web.HTTPForbidden()
-                url = URL(
-                    "ws://127.0.0.1:7880" + path + "?" + req.rel_url.raw_query_string,
-                    encoded=True,
-                )
+                trace = TraceConfig()
+                trace.on_request_redirect.append(reject_redirect)
                 async with (
                     ClientSession(
-                        connector=UnixConnector(path=str(directory / "7880"))
+                        connector=UnixConnector(path=str(directory / "7880")),
+                        trace_configs=[trace],
                     ) as session,
-                    session.ws_connect(url) as upstream,
+                    session.ws_connect(RTC[path], params=req.rel_url.query) as upstream,
                 ):
                     await ws.prepare(req)
                     gate.signals += 1
@@ -201,7 +224,8 @@ def gateway(gate, directory):
                         if not gate.signals:
                             gate.epoch += 1
                     return ws
-            if req.query_string or "Transfer-Encoding" in req.headers:
+            route = HTTP_ROUTES.get((req.method, path))
+            if route is None or req.query_string or "Transfer-Encoding" in req.headers:
                 raise web.HTTPForbidden()
             headers = {}
             data = None
@@ -222,7 +246,7 @@ def gateway(gate, directory):
                 ) as session,
                 session.request(
                     req.method,
-                    "http://127.0.0.1:8787" + path,
+                    route,
                     headers=headers,
                     data=data,
                     allow_redirects=False,

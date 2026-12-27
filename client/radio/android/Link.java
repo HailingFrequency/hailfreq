@@ -58,7 +58,7 @@ public final class Link implements Closeable {
         store.setCertificateEntry("desktop", pin);
         TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         trust.init(store);
-        SSLContext context = SSLContext.getInstance("TLS");
+        SSLContext context = SSLContext.getInstance("TLSv1.3");
         context.init(new KeyManager[0], trust.getTrustManagers(), null);
         tls = context.getSocketFactory();
     }
@@ -88,6 +88,8 @@ public final class Link implements Closeable {
         raw.setSoTimeout(5000);
         SSLSocket remote = (SSLSocket) tls.createSocket(raw, desktop.getHostAddress(), 9443, true);
         SSLParameters parameters = remote.getSSLParameters();
+        // Match the desktop gateway on both the startup probe and every relay.
+        parameters.setProtocols(new String[] { "TLSv1.3" });
         parameters.setEndpointIdentificationAlgorithm("HTTPS");
         remote.setSSLParameters(parameters);
         remote.startHandshake();

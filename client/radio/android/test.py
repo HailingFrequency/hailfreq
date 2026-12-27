@@ -113,8 +113,9 @@ class Transport(unittest.TestCase):
         if p.stdout and not p.stdout.closed:
             p.communicate(timeout=5)
 
-    def gateway(self, pem):
+    def gateway(self, pem, *, maximum=ssl.TLSVersion.MAXIMUM_SUPPORTED):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.maximum_version = maximum
         ctx.load_cert_chain(pem, pem.with_suffix(".key"))
         sock = socket.socket()
         self.addCleanup(sock.close)
@@ -213,6 +214,10 @@ class Transport(unittest.TestCase):
             client.sendall(b"hello")
             with client.makefile("rb") as source:
                 self.assertEqual(source.read(5), b"hello")
+
+    def test_refuses_pre_tls13_even_with_correct_pin(self):
+        self.gateway(self.pin, maximum=ssl.TLSVersion.TLSv1_2)
+        self.assertIn("SSL", self.refused())
 
     def test_wrong_certificate(self):
         self.gateway(cert(self.folder, "other", self.ip))
