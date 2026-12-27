@@ -9,6 +9,9 @@ import {
   type Seat,
   type Reply,
 } from "../matrix/rollCall";
+import { Hangar, ShipSummary } from "./Hangar";
+import type { ShipOffer } from "../matrix/hangar";
+import { OpsIcon } from "./OperationsNav";
 import { OperationStart } from "./OperationCalendar";
 import "./operationDesk.css";
 
@@ -23,6 +26,7 @@ type Props = {
     value: Reply,
     checked: boolean,
     preference?: CrewRole | null,
+    offer?: ShipOffer | null,
   ) => Promise<void>;
   radio: ReactNode;
   setup?: ReactNode;
@@ -32,36 +36,38 @@ type Props = {
   practice?: boolean;
 };
 
-function Horizon() {
+function Briefing({ operation }: { operation: Operation }) {
+  const ref = useRef<HTMLDialogElement>(null);
   return (
-    <svg
-      className="hf-horizon"
-      aria-hidden="true"
-      viewBox="0 0 860 170"
-      preserveAspectRatio="xMaxYMid slice"
-    >
-      <path
-        fill="#512f48"
-        opacity=".85"
-        d="M0 150L240 83 310 115 393 100 416 112 493 79 528 114 565 98 593 123 687 82 702 90 767 62 860 88V170H0Z"
-      />
-      <path
-        fill="#2c263c"
-        d="M0 170L200 130 372 64 452 134 481 112 527 144 601 130 648 106 665 118 705 89 766 125 821 72 860 95V170Z"
-      />
-      <g fill="#161e2c">
-        <path d="M0 170V75L180 68 275 95 320 91 440 154 524 151 570 143 610 148 702 131 750 132 810 110 860 112V170Z" />
-        <path d="M643 147v-26h18v-12h8v9h14v-16h6v29h7v-8h18v-9h21v30zM750 145v-38h14V90h14v26h11v-15h16v20z" />
-        <g stroke="#161e2c" strokeWidth="2" fill="none">
-          <path d="M668 120V76m16 43V65m-2 21h5m17 42V81l-25 21m25-21 19 14m-19-6 19 10m-30 42 11-47 9 45m53-26V43m7 62V60m-20 63V82l-26 20m26-20 30 10m-44 2v14" />
-        </g>
-        <g fill="#ffcca0">
-          <circle cx="684" cy="65" r="1.5" />
-          <circle cx="766" cy="43" r="1.4" />
-          <path d="M649 126h5v2h-5zm11 0h9v2h-9zm57-5h9v2h-9zm43-8h6v2h-6zm22 7h9v2h-9z" />
-        </g>
-      </g>
-    </svg>
+    <>
+      <button
+        className="hf-brief-button"
+        onClick={() => ref.current?.showModal()}
+      >
+        <OpsIcon name="brief" />
+        Briefing
+      </button>
+      <dialog className="hf-brief" ref={ref} aria-label="Operation briefing">
+        <div className="hf-line">
+          <span className="hf-kicker">Operation briefing</span>
+          <button className="hf-link" onClick={() => ref.current?.close()}>
+            Close briefing
+          </button>
+        </div>
+        <h3>
+          <bdi>{operation.name}</bdi>
+        </h3>
+        <OperationStart start={operation.scheduledStart} />
+        <p>
+          <bdi>{operation.description}</bdi>
+        </p>
+        <p className="hf-note">
+          Commander · <bdi>{operation.commanderId}</bdi>
+          <br />
+          <bdi>{operation.id}</bdi>
+        </p>
+      </dialog>
+    </>
   );
 }
 
@@ -125,10 +131,23 @@ function Volunteer({
 }
 
 function RollBoard({
+  operation,
   roll,
   respond,
   practice,
-}: Pick<Props, "roll" | "respond" | "practice">) {
+  change,
+}: Pick<Props, "operation" | "roll" | "respond" | "practice" | "change">) {
+  const [selectedScope, filter] = useState("All crew");
+  const list = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const version = JSON.stringify([
+    operation.id,
+    roll?.me,
+    roll?.membership,
+    roll?.schedule,
+    roll?.roster,
+    roll?.replyId,
+  ]);
   const [sending, setWaiting] = useState(false);
   const waiting = sending || !!roll?.pending;
   const [notice, setNotice] = useState("");
@@ -152,13 +171,22 @@ function RollBoard({
   );
   const assigned = roll.rows.filter((row) => row.ship);
   const needle = query.trim().toLowerCase();
+  const scope =
+    selectedScope === "My crew" && !mine?.ship ? "All crew" : selectedScope;
+  const filters = ["All crew", "Standby only", "Ship offers", "My crew"];
   const matches = (s: Seat) =>
+    (scope === "All crew" ||
+      (scope === "My crew" && !!mine?.ship && s.ship === mine.ship) ||
+      (scope === "Standby only" && !s.ship) ||
+      (scope === "Ship offers" && !!s.offer)) &&
     [
       s.name,
       needle.includes(":") ? s.id : s.id.split(":")[0],
       s.ship,
       s.role,
       s.preference,
+      s.offer?.model,
+      s.offer?.callSign,
     ].some((value) => value?.toLowerCase().includes(needle));
   const matchCount = roll.rows.filter(matches).length;
   async function reply(
@@ -186,7 +214,12 @@ function RollBoard({
   }
   return (
     <div className="hf-roll">
-      <section aria-label="Fleet roll call" className="hf-manifest">
+      <section
+        aria-label="Fleet roll call"
+        ref={list}
+        tabIndex={-1}
+        className="hf-manifest"
+      >
         <div className="hf-line">
           <h3>Fleet roll call</h3>
           <span className="hf-total">
@@ -197,6 +230,19 @@ function RollBoard({
           {ships.filter(Boolean).length} ships · {assigned.length} assigned ·{" "}
           {count(assigned)} checked in
         </p>
+        <div className="hf-filters" role="group" aria-label="Roster filters">
+          {filters.map((label) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={scope === label}
+              disabled={label === "My crew" && !mine?.ship}
+              onClick={() => filter(label)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="my-3 flex flex-wrap items-center gap-2">
           <input
             type="search"
@@ -216,11 +262,17 @@ function RollBoard({
             </button>
           )}
         </div>
-        {needle && (
+        {(needle || scope !== "All crew") && (
           <p className="hf-note" aria-live="polite">
             {matchCount
               ? `Showing ${matchCount} of ${roll.rows.length}. Counts include the whole fleet.`
-              : "No matching crew. Try a name, ship or role."}
+              : needle
+                ? "No matching crew. Try a name, ship or role."
+                : scope === "Ship offers"
+                  ? "No ships offered yet."
+                  : scope === "My crew"
+                    ? "You don’t have a ship assignment."
+                    : "Nobody on standby."}
           </p>
         )}
         {ships.map((ship) => {
@@ -270,6 +322,12 @@ function RollBoard({
                       )}
                       {row.preference && (
                         <p className="text-cyan-200">Wants {row.preference}</p>
+                      )}
+                      {row.offer && (
+                        <div>
+                          <span className="hf-note">Ship offered</span>
+                          <ShipSummary offer={row.offer} />
+                        </div>
                       )}
                       <p className="hf-member">
                         <bdi>{row.id}</bdi>
@@ -354,6 +412,47 @@ function RollBoard({
                 />
               )}
             </div>
+            {mine.rsvp === "Going" && (
+              <div className="mb-4">
+                {mine.offer && <ShipSummary offer={mine.offer} />}
+                <button
+                  className="hf-action"
+                  disabled={waiting}
+                  onClick={() => setOpen(true)}
+                >
+                  {mine.offer ? "Change ship" : "Bring a ship"}
+                </button>
+                {mine.offer && (
+                  <button
+                    className="hf-link"
+                    disabled={waiting}
+                    onClick={async () => {
+                      if (waiting) return;
+                      setWaiting(true);
+                      setNotice("");
+                      try {
+                        await respond("Going", mine.checked, undefined, null);
+                        setNotice(
+                          "Withdrawal sent. Your assigned seat is unchanged.",
+                        );
+                      } catch {
+                        setNotice(
+                          "Withdrawal not confirmed. Check the synced offer.",
+                        );
+                      } finally {
+                        setWaiting(false);
+                      }
+                    }}
+                  >
+                    Withdraw ship
+                  </button>
+                )}
+                <p className="hf-note">
+                  A ship offer is separate from your assignment. Leaving Going
+                  withdraws it.
+                </p>
+              </div>
+            )}
             {mine.ship ? (
               <>
                 <button
@@ -389,6 +488,43 @@ function RollBoard({
               : "Attendance isn’t enabled in this operation."}
           </p>
         )}
+        {open && (
+          <Hangar
+            key={JSON.stringify([roll.me, operation.id])}
+            owner={roll.me}
+            close={() => setOpen(false)}
+            event={
+              mine?.rsvp === "Going" && roll.writable && !waiting
+                ? {
+                    name: operation.name,
+                    room: operation.id,
+                    revision: version,
+                    practice,
+                    send: (offer) =>
+                      respond("Going", mine.checked, undefined, offer),
+                  }
+                : undefined
+            }
+          />
+        )}
+        <div className="hf-seat-actions">
+          {mine?.ship && (
+            <button
+              onClick={() => {
+                filter("My crew");
+                setQuery("");
+                list.current?.focus();
+                list.current?.scrollIntoView({ block: "start" });
+              }}
+            >
+              View my crew
+            </button>
+          )}
+          <button onClick={() => change("Radio desk")}>
+            <OpsIcon name="radio" />
+            Open radio desk
+          </button>
+        </div>
         <div className="hf-reminder">
           <strong>Radio access is separate</strong>
           <p>
@@ -424,10 +560,9 @@ export function OperationDesk({
     <section className="hf-desk" aria-label="Operation desk">
       <div className="hf-scroll" ref={body}>
         <header className="hf-sky">
-          <Horizon />
           <div className="hf-title">
             <p className="hf-kicker">
-              <span>{operation.state}</span>{" "}
+              <span data-state={operation.state}>{operation.state}</span>{" "}
               {practice ? "Practice only" : "Operations"}
             </p>
             <h2>
@@ -435,15 +570,8 @@ export function OperationDesk({
             </h2>
             <OperationStart start={operation.scheduledStart} />
           </div>
+          <Briefing operation={operation} />
         </header>
-        <details className="hf-brief">
-          <summary>Briefing</summary>
-          <p>{operation.description}</p>
-          <p className="hf-note">
-            Commander · <bdi>{operation.commanderId}</bdi> /{" "}
-            <bdi>{operation.id}</bdi>
-          </p>
-        </details>
         <nav aria-label="Desk views">
           {views.map((name) => (
             <button
@@ -451,18 +579,35 @@ export function OperationDesk({
               aria-pressed={name === view}
               onClick={() => change(name)}
             >
+              <OpsIcon
+                name={
+                  name === "Roll call"
+                    ? "roll"
+                    : name === "Fleet setup"
+                      ? "fleet"
+                      : "radio"
+                }
+              />
               {name}
             </button>
           ))}
         </nav>
         <div className="hf-content">
           <div hidden={view !== "Roll call"}>
-            <RollBoard roll={roll} respond={respond} practice={practice} />
+            <RollBoard
+              change={change}
+              operation={operation}
+              roll={roll}
+              respond={respond}
+              practice={practice}
+            />
           </div>
           <div hidden={view !== "Radio desk"}>
             <div className="mx-auto max-w-2xl space-y-4">{radio}</div>
           </div>
-          <div hidden={view !== "Fleet setup"}>{setup}</div>
+          <div className="hf-setup" hidden={view !== "Fleet setup"}>
+            {setup}
+          </div>
         </div>
       </div>
       <footer>

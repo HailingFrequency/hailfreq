@@ -70,7 +70,7 @@ async function circuit(p, name, member) {
   return id;
 }
 
-async function assign(cap, org, pilot, gunner, crew) {
+async function assign(cap, org, pilot, gunner) {
   await cap.getByText('Assign crew', { exact: true }).click();
   await cap.getByLabel('Organization', { exact: true }).selectOption(org);
   for (const ship of ['Flag', 'Escort']) {
@@ -123,12 +123,43 @@ async function assign(cap, org, pilot, gunner, crew) {
   const ordersBox = cap.getByLabel(`Orders for ${uid('bravo')}`);
   assert(!await ordersBox.isChecked());
   await ordersBox.check();
-  await cap.getByLabel('Room for Escort').fill(crew);
+  await cap.getByLabel('Room for Escort').fill('!old:hf.test');
   await cap.getByLabel(`Drag ${uid('charlie')}`).dragTo(cap.getByRole('region', {name:'Ship Escort'}));
   assert.equal(await cap.getByLabel(`Move ${uid('charlie')}`).inputValue(), 'Escort');
   assert.equal(await cap.getByLabel('Room for Escort').inputValue(), '');
-  await cap.getByLabel('Room for Escort').fill(crew);
-  await cap.getByLabel(`Role for ${uid('charlie')}`).fill('Gunner');
+  const lead=cap.getByLabel('Choose lead for Escort',{exact:true});
+  const task=pilot.getByRole('region',{name:'Lead duty for Escort'});
+  const sendTask=async kind=>{
+    await lead.selectOption(uid('bravo'));
+    await cap.getByLabel('Duty for Escort',{exact:true}).selectOption(kind);
+    await click(cap,'Review delegation');
+    await click(cap,'Send to lead');
+    await task.locator('p').getByText(kind,{exact:true}).waitFor();
+  };
+  await sendTask('Captain');
+  assert.equal(await gunner.getByRole('region',{name:'Lead duty for Escort'}).count(),0);
+  await click(cap,'Withdraw request');
+  await task.waitFor({state:'detached'});
+  await sendTask('Squad lead');
+  await click(task,'Review crew invites');
+  await click(task,'Back');
+  await click(task,'Review crew invites');
+  await click(task,'Create room and invite');
+  await task.getByText('Waiting for crew acceptance',{exact:true}).waitFor();
+  assert(await button(task,'Send crew plan').isDisabled());
+  assert.equal(await button(cap,'Accept invite').count(),0);
+  await accept(gunner,'Escort crew');
+  await task.getByLabel(`Proposed role for ${uid('bravo')}`).selectOption('Ship lead');
+  await task.getByLabel(`Proposed role for ${uid('charlie')}`).selectOption('Gunner');
+  await click(task,'Send crew plan');
+  const adopt=async()=>{await click(cap,'Review crew plan');await click(cap,'Apply crew plan')};
+  await adopt();
+  const crew=await cap.getByLabel('Room for Escort').inputValue();
+  assert.match(crew,/^!\S+$/);
+  assert.equal(await cap.getByLabel(`Role for ${uid('charlie')}`).inputValue(),'Gunner');
+  assert(await ordersBox.isChecked());
+  assert(!await cap.getByLabel(`Orders for ${uid('charlie')}`).isChecked());
+  console.log('Desk: captain withdrawal, squad lead roles, accepted private crew and handoff without pasting IDs');
   const preflight=cap.getByRole('region',{name:'Fleet preflight'});
   const activate=button(preflight,'Activate roster');
   await click(cap,'Go to roster activation ↓');
@@ -169,7 +200,7 @@ async function assign(cap, org, pilot, gunner, crew) {
   await picker('crew').selectOption(flag);
   await cap.getByLabel('Room for Escort').fill('');
   assert(await activate.isDisabled());
-  await cap.getByLabel('Room for Escort').fill(crew);
+  await adopt();
   assert(await activate.isEnabled());
   console.log('Preflight: cancel, exact rooms, waiting for pilot, remote ID and invite acceptance');
   await cap.getByText('Fleet templates', { exact: true }).click();
@@ -189,12 +220,14 @@ async function assign(cap, org, pilot, gunner, crew) {
   assert.equal(await cap.getByPlaceholder('Orders room ID (optional)').inputValue(), '');
   assert(!await ordersBox.isChecked());
   await ordersBox.check();
-  await cap.getByLabel('Room for Escort').fill(crew);
+  await adopt();
+  assert.equal(await cap.getByLabel('Room for Escort').inputValue(),crew);
   await cap.getByLabel('Choose crew room', { exact: true }).selectOption(flag);
   await cap.getByLabel('Choose orders room', { exact: true }).selectOption(orders);
   console.log('Templates: saved, canceled, restored roles and reselected both private routes');
   await click(cap, 'Activate roster');
   await status(cap, 'Roster activated.');
+  await task.waitFor({state:'detached'});
   assert.equal(await activate.count(),0);
   assert.equal(await button(preflight,'Review activation again').count(),1);
 }
@@ -267,6 +300,7 @@ async function observe(page) {
     const devices = navigator.mediaDevices;
     const get = devices.getUserMedia.bind(devices);
     let calls = 0;
+    window.beginStationChecks=()=>{calls=0};
     devices.getUserMedia = async options => {
       if (options?.audio) calls++;
       const stream = await get(options);
@@ -374,6 +408,150 @@ export async function run(stations, launch) {
     for (let i = 0; i < stations.length; i++) bridges.push(await front());
     const accounts = await Promise.all(stations.map((s, i) => first(s, bridges[i])));
     await Promise.all(pages.map(observe));
+    stage = 'lounge welcome';
+    await cap.getByRole('heading',{name:'Welcome to the Lounge'}).waitFor({timeout:4000});
+    await cap.getByRole('banner').getByText('Hailing Frequency',{exact:true}).waitFor({timeout:3000});
+    await button(cap,'Operations calendar').waitFor();
+    await click(cap,'My hangar');
+    await cap.getByRole('dialog',{name:'My hangar'}).waitFor();
+    await click(cap.getByRole('dialog',{name:'My hangar'}),'Close hangar');
+    await click(cap,'Operations calendar');
+    await click(cap.getByRole('dialog',{name:'Operations calendar'}),'Close calendar');
+    const theme=cap.getByRole('combobox',{name:'Theme',exact:true});
+    assert.equal(await theme.inputValue(),'default');
+    await theme.selectOption('rpk');
+    await cap.locator('.hf-shell[data-skin="rpk"]').waitFor();
+    await theme.selectOption('default');
+    await click(cap,'Set up General');
+    const starter=cap.getByRole('dialog',{name:'Set up General'});
+    await click(starter,'Cancel');
+    await click(cap,'Set up General');
+    await click(starter,'Create both channels');
+    stage = 'starter text';
+    const composer=cap.getByLabel('Message input for general');
+    await composer.waitFor({timeout:10000});
+    await composer.fill('First transmission');
+    await composer.press('Enter');
+    await cap.getByRole('region',{name:'Messages'}).getByText('First transmission',{exact:true}).waitFor();
+    assert.equal(await button(cap,'Disconnect from channel').count(),0);
+    stage='starter voice';
+    await click(cap,'General Voice');
+    assert.equal(await button(cap,'General Voice').getAttribute('aria-expanded'),'false');
+    assert.equal(await button(cap,'Disconnect from channel').count(),0);
+    await click(cap,'General Voice');
+    await click(cap,'Talk in General Voice');
+    await button(cap,'Unmute microphone').waitFor();
+    await button(cap,'Disconnect from channel').waitFor({timeout:10000});
+    await click(cap,'Disconnect from channel');
+    await button(cap,'Disconnect from channel').waitFor({state:'hidden'});
+    stage='lounge walkthrough';
+    await click(cap,'Channel guide');
+    await click(cap,'Create a text channel');
+    await cap.getByLabel('Channel name',{exact:true}).fill('logistics');
+    await click(cap,'Create text channel');
+    await cap.getByLabel('Message input for logistics').waitFor();
+    await click(cap,'Channel guide');
+    await click(cap,'Create a voice channel');
+    await cap.getByLabel('Channel name',{exact:true}).fill('Briefing room');
+    await click(cap,'Create voice channel');
+    stage='second voice';
+    await button(cap,'Briefing room').waitFor();
+    assert.equal(await button(cap,'Disconnect from channel').count(),0);
+    await click(cap,'Talk in Briefing room');
+    await button(cap,'Disconnect from channel').waitFor();
+    await cap.getByRole('button',{name:/^Briefing room/}).getByLabel('Connected').waitFor();
+    assert.equal(await cap.getByRole('button',{name:/^General Voice/}).getByLabel('Connected').count(),0);
+    await click(cap,'Disconnect from channel');
+    await button(cap,'Disconnect from channel').waitFor({state:'hidden'});
+    console.log('Lounge: starter text and voice, guide, custom text and independent voice passed');
+    stage='General is shared, not made per user';
+    await click(pilot,'Set up General');
+    const claimed=pilot.getByRole('dialog',{name:'Set up General'});
+    await click(claimed,'Create both channels');
+    await claimed.getByText(/General is already set up/).waitFor({timeout:6000});
+    await click(claimed,'Cancel');
+    stage='invite to General';
+    await click(cap,'Channel guide');
+    await click(cap,'Invite to net');
+    const invitation=cap.getByRole('dialog',{name:'Invite to General'});
+    await invitation.getByLabel('Username',{exact:true}).fill('bravo');
+    assert.equal(await invitation.getByRole('checkbox',{name:/logistics/}).isChecked(),false);
+    assert.equal(await invitation.getByRole('checkbox',{name:/Briefing room/}).isChecked(),false);
+    await click(invitation,`Invite ${uid('bravo')}`);
+    await invitation.getByText(/Waiting for/).waitFor();
+    stage='join shared Lounge';
+    for (const name of ['General','general','General Voice']) {
+      const row=pilot.getByText(name,{exact:true}).filter({visible:true}).locator('..').filter({has:button(pilot,'Accept invite')});
+      await click(row,'Accept invite');
+      await row.waitFor({state:'hidden'});
+    }
+    await click(invitation,'Finish voice setup');
+    await invitation.getByText('Voice access updated.',{exact:true}).waitFor();
+    await click(invitation,'Done');
+    await click(pilot,'Open #general');
+    const input=pilot.getByLabel('Message input for general');
+    await input.fill('Ready on General');await input.press('Enter');
+    await click(cap,'general');await cap.getByText('Ready on General',{exact:true}).waitFor();
+    assert.equal(await button(pilot,'Briefing room').count(),0);
+    assert.equal(await button(pilot,'Add channel to General').count(),0);
+    await click(pilot,'Listen to General Voice');
+    await button(pilot,'Disconnect from channel').waitFor();
+    await click(cap,'Talk in General Voice');
+    await button(cap,'Disconnect from channel').waitFor();
+    await click(cap,'Listen to Briefing room');
+    await button(cap,'Stop listening to Briefing room').waitFor();
+    await click(cap,'logistics');
+    await cap.getByLabel('Message input for logistics').waitFor();
+    await theme.selectOption('rpk');
+    await cap.locator('.hf-console').getByText('General / General Voice',{exact:true}).waitFor();
+    await button(cap,'Unmute microphone').waitFor();
+    assert.equal(await cap.evaluate(()=>window.radioProbe().calls),0);
+    await theme.selectOption('default');
+    await click(cap,'In voice');
+    const calls=cap.getByRole('dialog',{name:'In voice'});
+    await calls.getByText('Listen only · General / Briefing room',{exact:true}).waitFor();
+    await click(calls,'Close');
+    await click(cap,'Unmute microphone');
+    const ptt=button(cap,'Push to talk');
+    stage='live Lounge audio';
+    await ptt.hover();await cap.mouse.down();
+    try{
+      await pilot.waitForFunction(()=>window.radioProbe().sounds>0,undefined,{timeout:6000});
+      console.log('PASS: invited member received real synthetic General Voice audio');
+    }finally{await cap.mouse.up();}
+    await pilot.waitForFunction(()=>window.radioProbe().sounds===0);
+    stage='listen-only capture cutoff';
+    await click(cap,'Leave talk room General Voice');
+    await cap.locator('.hf-console').getByText('Listen only',{exact:true}).waitFor();
+    await button(cap,'Stop listening to Briefing room').waitFor();
+    assert.equal(await button(cap,'Push to talk').count(),0);
+    await cap.waitForFunction(()=>!window.radioProbe().capture && !window.radioProbe().senders,undefined,{timeout:2400});
+    console.log('PASS: leaving Talk stops capture with Listen still connected');
+    await click(cap,'Stop listening to Briefing room');
+    await click(pilot,'Disconnect from channel');
+    await button(cap,'Disconnect from channel').waitFor({state:'hidden'});
+    await click(cap,'Talk in Briefing room');await button(cap,'Disconnect from channel').waitFor();
+    await click(cap,'Unmute microphone');
+    await click(pilot,'Listen to General Voice');await button(pilot,'Disconnect from channel').waitFor();
+    await ptt.hover();await cap.mouse.down();
+    try{
+      await cap.waitForFunction(()=>window.radioProbe().senders>0,undefined,{timeout:6000});
+      await pilot.waitForTimeout(1000);assert.equal(await pilot.evaluate(()=>window.radioProbe().sounds),0);
+      console.log('PASS: extra voice channel does not transmit to the main net');
+    }finally{await cap.mouse.up();}
+    await click(cap,'Disconnect from channel');await click(pilot,'Disconnect from channel');
+    await button(cap,'Disconnect from channel').waitFor({state:'hidden'});
+    for (const p of pages) {
+      await p.waitForFunction(()=>!window.radioProbe().capture && !window.radioProbe().senders);
+      assert.equal(await p.evaluate(()=>window.radioProbe().calls),p===cap?2:0);
+      await p.evaluate(()=>window.beginStationChecks());
+    }
+    await button(pilot,'Disconnect from channel').waitFor({state:'hidden'});
+    console.log('Lounge: duplicate prevented, reviewed invitations, encrypted text and second member voice join passed');
+    const loungeSends=bridges.map(b=>b.counts.encrypted);
+    // Organizer: main key, first post, extra voice key and membership refresh.
+    // Invitee: reply in #general. Compare station key sends separately below.
+    assert.deepEqual(loungeSends,[4,1,0]);
     stage = 'organization';
     await Promise.all(pages.map(ops));
     await click(pilot,'Fleet organizations');
@@ -439,8 +617,12 @@ export async function run(stations, launch) {
     const moment = value => `${value}:00.000Z`; // private sandbox uses UTC
     stage = 'enable roll call';
     await cap.getByLabel('Enable crew RSVP and check-in', { exact:true }).check();
+    await cap.getByLabel('Enable ship and squad leads',{exact:true}).check();
     await cap.locator('input[type=datetime-local]').fill(firstStart);
     await click(cap, 'Create operation');
+    const {legacyOptions=0,legacyDrop=0}=bridges[0].counts;
+    assert(legacyOptions + legacyDrop > 0);
+    console.log(`PASS: native Matrix creation without registration (preflight 404=${legacyOptions}, dropped=${legacyDrop})`);
     await click(cap,'Fleet organizations');
     await click(manager,'Invite crew to Flight');
     const groupPicker=cap.getByRole('dialog',{name:'Invite crew'});
@@ -486,6 +668,24 @@ export async function run(stations, launch) {
     for(const name of ['bravo','charlie']) await picker.getByText(uid(name),{exact:true}).locator('../..').getByText('Joined',{exact:true}).waitFor();
     await click(picker,'Cancel');
     console.log('Organizations: crew picker, directory fallback, cancellation, invitation receipt and joined status');
+    stage = 'integrated operations navigation';
+    for(const p of pages){
+      const navigation=p.getByRole('complementary',{name:'Operations navigation'});
+      await navigation.locator('button[title="Flight"][aria-current=page]').waitFor();
+      await click(p,'Briefing');
+      const briefing=p.getByRole('dialog',{name:'Operation briefing'});
+      await briefing.getByText('Private exercise',{exact:true}).waitFor();
+      await click(briefing,'Close briefing');
+      await click(p,'Standby only');
+      await click(p,'All crew');
+    }
+    stage='event card to desk';
+    await pilot.locator('button[title="Lounge"]').click();
+    await pilot.getByLabel('Message input for general').waitFor();
+    await pilot.locator('.hf-context').getByText('Flight',{exact:true}).waitFor();
+    await click(pilot,'Open fleet signup');
+    await button(pilot,'Going').waitFor();
+    console.log('PASS: community navigation, remembered chat, calendar, hangar and event handoff');
     stage = 'crew RSVP';
     const rollSeat = (p, who) => p.getByRole('listitem', { name: `Attendance for ${uid(who)}`, exact:true });
     await click(pilot, 'Going');
@@ -493,6 +693,47 @@ export async function run(stations, launch) {
     await click(gunner, 'Maybe');
     await rollSeat(cap, 'charlie').getByText('Maybe',{exact:true}).waitFor();
     assert.equal(await button(pilot,'Check in').count(),0);
+    stage = 'hangar and operation offer';
+    const hangar = page => page.getByRole('dialog',{name:'My hangar',exact:true});
+    const bay=hangar(pilot);
+    await click(pilot,'My hangar');
+    await click(bay,'Add ship');
+    await bay.getByLabel('Ship model',{exact:true}).fill('gal');
+    await click(bay,'RSI Galaxy');
+    await bay.getByLabel('Call sign',{exact:true}).fill('Atlas');
+    await bay.getByLabel('Configuration name').fill('Private patrol');
+    await click(bay,'Use suggestions');
+    await click(bay,'New configuration');
+    await bay.getByLabel('Configuration name').fill('Rescue');
+    await click(bay,'Add position');
+    await bay.getByLabel('Position 1',{exact:true}).fill('Medic');
+    await click(bay,'Required 1');
+    await click(bay,'Save ship');
+    await button(bay,'Edit Atlas').waitFor();
+    assert.equal(await button(bay,'Review offer').count(),0);
+    await click(bay,'Close hangar');
+    await click(pilot,'Bring a ship');
+    await bay.getByLabel('Configuration for Atlas').selectOption({label:'Rescue'});
+    await click(bay,'Review offer');
+    await click(bay,'Back');
+    assert.equal(await rollSeat(cap,'bravo').getByText('Atlas').count(),0);
+    await click(bay,'Review offer');
+    await click(bay,'Offer to Flight');
+    const offered=rollSeat(cap,'bravo').getByText('Atlas',{exact:true});
+    await offered.waitFor();
+    await click(cap,'Ship offers');
+    assert.equal(await rollSeat(cap,'charlie').count(),0);
+    const offerText=await rollSeat(cap,'bravo').innerText();
+    assert(offerText.includes('RSI Galaxy') && offerText.includes('Medic (required)'));
+    assert(!/Private patrol|Rescue|Gunner Front/.test(offerText));
+    await click(cap,'My hangar');
+    await hangar(cap).getByText('No ships saved',{exact:true}).waitFor();
+    await click(hangar(cap),'Close hangar');
+    await click(pilot,'Withdraw ship');
+    await offered.waitFor({state:'detached'});
+    await cap.getByText('No ships offered yet.',{exact:true}).waitFor();
+    await click(cap,'All crew');
+    console.log('Desk: local hangar, isolated inventory, explicit crew snapshot, withdrawal');
     stage = 'volunteer for a role';
     const roleChoice=pilot.getByRole('combobox',{name:'Preferred role',exact:true});
     await roleChoice.selectOption('Ship lead');
@@ -513,17 +754,20 @@ export async function run(stations, launch) {
     await rollSeat(cap,'charlie').getByText('Maybe',{exact:true}).waitFor();
     for (const p of pages) await click(p,'Fleet setup');
     console.log('Operations: organization joined, operation created and invitations accepted');
-    stage = 'private circuits';
-    const crew = await circuit(pilot, 'Escort crew', 'charlie');
-    await accept(gunner, crew);
-
-
-    stage = 'activate';
+    stage = 'delegate and activate';
     // Setup remains mounted across desk views.
-    await assign(cap, org, pilot, gunner, crew);
+    await assign(cap, org, pilot, gunner);
     console.log('Roster: two ships, three seats, private crew and orders rooms activated');
     stage = 'assigned roll call';
     for(const p of pages) await click(p,'Roll call');
+    await click(pilot,'View my crew');
+    await rollSeat(pilot,'charlie').waitFor();
+    assert.equal(await rollSeat(pilot,'alpha').count(),0);
+    await click(pilot,'All crew');
+    await click(pilot,'Open radio desk');
+    assert.equal(await button(pilot,'Join muted').count(),0);
+    await click(pilot,'Roll call');
+    console.log('Desk: event navigation, briefing, offer and crew filters, radio preview without joining');
     await click(pilot,'Check in');
     await rollSeat(cap,'bravo').getByText('Checked in',{exact:true}).waitFor();
     await rollSeat(cap,'bravo').getByText('Ship lead',{exact:true}).waitFor();
@@ -571,6 +815,9 @@ export async function run(stations, launch) {
     console.log('Calendar: scheduled creation, read-only pilot and reschedule while connected without capture');
     stage = 'connected desk';
     await pilot.getByText(/Leaving the operation desk disconnects/).waitFor();
+    await click(pilot,'Briefing');
+    await click(pilot,'Close briefing');
+    await status(pilot,'Connected · encrypted');
     await click(pilot, 'Roll call');
     await rollSeat(pilot,'bravo').getByText('No reply',{exact:true}).waitFor();
     await click(pilot,'Going');
@@ -621,7 +868,7 @@ export async function run(stations, launch) {
     await cap.getByText('Held · muted', { exact: true }).waitFor({ state: 'hidden' });
     console.log('Global PTT: private portal, publish-only choices and muted key check without capture');
     stage = 'monitor orders';
-    const sends = () => bridges.map(b => b.counts.encrypted);
+    const sends = () => bridges.map((b,i) => b.counts.encrypted-loungeSends[i]);
     assert.deepEqual(sends(), [2, 1, 0]);
     for (const p of pages) assert.equal(await p.evaluate(() => window.radioProbe().calls), 0);
     await click(pilot, 'Listen to orders');
@@ -791,6 +1038,11 @@ export async function run(stations, launch) {
     assert.deepEqual(await snapshot(reopened, bridges[1]), accounts[1]);
     assert(bridges[1].counts.whoami && !bridges[1].counts.attempts);
     await ops(back);
+    await click(back,'My hangar');
+    await button(hangar(back),'Edit Atlas').waitFor();
+    await hangar(back).getByLabel('Configuration for Atlas').selectOption({label:'Rescue'});
+    await click(hangar(back),'Close hangar');
+    console.log('Restart: personal hangar and crew configurations restored');
     await select(back);
     await status(back, 'Disconnected · microphone off');
     await rollSeat(back,'bravo').getByText('Checked in',{exact:true}).waitFor();
@@ -838,6 +1090,7 @@ export async function run(stations, launch) {
     await sound(back, 2);
     await measure(true, true);
 
+    loungeSends[1]=0; // Pilot counters restarted; Lounge sends were in the previous process.
     assert.deepEqual(sends(), [2, 0, 0]); // Pilot request counters reset on restart.
     assert.equal(await back.evaluate(() => window.radioProbe().calls), 0);
     assert.equal(await gunner.evaluate(() => window.radioProbe().received), 0);
@@ -948,7 +1201,7 @@ export async function run(stations, launch) {
     assert(!existsSync(`${reopened.profile}/credentials/${accounts[1].id}.enc`));
     assert(await back.evaluate(async serverId => {
       const empty = await window.hailfreq.invoke('tokens:load', { serverId }) === null;
-      return empty && !Object.keys(localStorage).some(k => k.startsWith('hf.station.mix.')) && !(await indexedDB.databases()).some(db => db.name?.startsWith('hf-v1-'));
+      return empty && !Object.keys(localStorage).some(k => k.startsWith('hf.station.mix.') || k.startsWith('hf.hangar.v1:')) && !(await indexedDB.databases()).some(db => db.name?.startsWith('hf-v1-'));
     }, accounts[1].id));
     console.log('Logout: homeserver confirmed sign-out, credential and both Matrix databases removed');
   } catch (err) {
@@ -959,7 +1212,7 @@ export async function run(stations, launch) {
         const text = document.body.innerText;
         return { ui: ['Radio stopped', 'No station.', 'Station interrupted', 'check assignment to rejoin', 'Connected · encrypted', 'Roster activated',
           'Ship radio', 'Matrix invitations', 'No operations yet', 'Setup failed', 'Could not join', 'rate limit', 'Circuit sync incomplete',
-          'Invite to Flight', 'No matching', 'TRANSMITTING'].filter(x => text.includes(x)), audio: window.radioProbe?.() };
+          'Invite to Flight', 'No matching', 'TRANSMITTING', 'Set up General', 'Channels created', 'Setup didn’t finish', 'General Voice', 'Channel guide', 'Your nets', 'Voice unavailable', 'Message input', 'Create both channels', 'First transmission', 'Add a channel', 'logistics', 'Briefing room','Not all invitations','Waiting for all','Finish voice setup','Voice access updated','Ready on General','Accept invite','Could not refresh','Invite to net','Open #general'].filter(x => text.includes(x)), audio: window.radioProbe?.() };
       }).catch(() => null);
       console.log('State:', JSON.stringify(diagnostic));
     }

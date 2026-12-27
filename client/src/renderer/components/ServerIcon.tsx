@@ -28,6 +28,7 @@ export function ServerIcon({ server, active, onClick, onContextMenu, unreadCount
         e.preventDefault();
         onContextMenu?.(e);
       }}
+      aria-current={active?"page":undefined}
       title={`${server.label} — ${server.serverUrl}`}
       className={`relative flex h-12 w-12 items-center justify-center rounded-lg text-base font-semibold transition-all ${
         active

@@ -15,7 +15,7 @@ for tool in bwrap kwin_wayland node npm unzip dbus-run-session dbus-uuidgen gnom
 work=$(mktemp -d "${TMPDIR:-$HOME/.cache}/hailfreq-packaged.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 printf 'Testing %s\n' "$rev"
-git -C "$repo" archive "$rev" client | tar -xC "$work"
+git -C "$repo" archive "$rev" client server/bridge/hail_registration.py server/bridge/hail_links.py server/bridge/hail_roles.py server/bridge/hail_layout.py server/bridge/hail_policy.py | tar -xC "$work"
 cmp "$repo/client/package-lock.json" "$work/client/package-lock.json"
 [[ -d $repo/client/node_modules && ! -L $repo/client/node_modules ]]
 cp -a --reflink=auto "$repo/client/node_modules" "$work/client/"
@@ -38,7 +38,10 @@ printf '%s  %s\n' "$checksum" "$work/$zip" | sha256sum -c -
 unzip -q "$work/$zip" -d "$work/electron"
 clean=(env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work/home" npm_config_offline=true npm_config_update_notifier=false)
 "${clean[@]}" npm run build
-"${clean[@]}" node_modules/.bin/electron-builder --linux dir --publish never \
+# Match the offline Linux release path. Active-win uses JS on Linux and its
+# transitive legacy node-gyp cannot consume the streamless tar 8 API.
+chmod +x node_modules/node-global-key-listener/bin/X11KeyServer
+"${clean[@]}" node_modules/.bin/electron-builder --linux dir --publish never --config.npmRebuild=false \
   --config.electronDist="$work/electron"
 node --input-type=commonjs <<'NODE'
 const assert = require('node:assert/strict');

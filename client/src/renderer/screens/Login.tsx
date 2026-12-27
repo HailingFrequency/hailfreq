@@ -1,13 +1,31 @@
 import { useEffect, useState } from "react";
+import { InviteSummary, InviteField } from "../components/InviteLinks";
+import type { Received } from "../matrix/inviteLinks";
+import { registration, type Policy } from "../matrix/registration";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
-import { getLoginFlows, loginWithPassword, loginWithToken } from "../matrix/client";
+import {
+  getLoginFlows,
+  loginWithPassword,
+  loginWithToken,
+} from "../matrix/client";
 import { publishOwnCitizenIdProfile } from "../matrix/profileCache";
 import type { Credentials } from "../matrix/types";
 
 interface LoginProps {
+  invitation?: Received;
+  clearInvite: () => void;
+  rememberInvite: (value: Received) => void;
+  onRequest: (
+    policy: Policy,
+    done: (username?: string) => void,
+    invitation?: Received,
+  ) => void;
   serverUrl: string;
-  onLoggedIn: (creds: Credentials, password: string | null) => Promise<void> | void;
+  onLoggedIn: (
+    creds: Credentials,
+    password: string | null,
+  ) => Promise<void> | void;
 }
 
 type Flows = {
@@ -16,7 +34,28 @@ type Flows = {
   ssoIdentityProviders: { id: string; name: string; brand?: string }[];
 };
 
-export function Login({ serverUrl, onLoggedIn }: LoginProps) {
+export function Login({
+  serverUrl,
+  onLoggedIn,
+  onRequest,
+  invitation,
+  clearInvite,
+  rememberInvite,
+}: LoginProps) {
+  const [enterCode, setEnterCode] = useState(false);
+  const [policy, setPolicy] = useState<Policy>();
+  useEffect(() => {
+    const controller = new AbortController();
+    registration({ url: serverUrl }, { action: "info" }, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted)
+          setPolicy(result.signup === false ? undefined : result);
+      })
+      .catch(() => {
+        /* Optional capability on older or closed servers. */
+      });
+    return () => controller.abort();
+  }, [serverUrl]);
   const [flows, setFlows] = useState<Flows | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -26,11 +65,16 @@ export function Login({ serverUrl, onLoggedIn }: LoginProps) {
   useEffect(() => {
     void getLoginFlows(serverUrl)
       .then(setFlows)
-      .catch((e) => setError(`Could not contact server: ${e instanceof Error ? e.message : e}`));
+      .catch((e) =>
+        setError(
+          `Could not contact server: ${e instanceof Error ? e.message : e}`,
+        ),
+      );
   }, [serverUrl]);
 
   async function handleLocalSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setEnterCode(false);
     setError(null);
     setBusy(true);
     try {
@@ -47,6 +91,7 @@ export function Login({ serverUrl, onLoggedIn }: LoginProps) {
   }
 
   async function handleCitizenIdLogin() {
+    setEnterCode(false);
     setError(null);
     setBusy(true);
     try {
@@ -101,12 +146,34 @@ export function Login({ serverUrl, onLoggedIn }: LoginProps) {
   }
 
   return (
-    <div className="mx-auto flex h-full max-w-md flex-col justify-center gap-6 p-6">
-      <header>
+    <div className="mx-auto flex h-full max-w-md flex-col overflow-auto gap-4 p-6">
+      <header className="mt-auto">
         <h1 className="text-2xl font-semibold text-brand-400">Sign in</h1>
         <p className="mt-1 text-sm text-slate-400">{serverUrl}</p>
       </header>
 
+      {policy?.invitations === true && invitation && (
+        <>
+          <InviteSummary link={invitation.link} />
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setPassword("");
+              setError(null);
+              onRequest(policy, (name) => setUsername(name ?? ""), invitation);
+            }}
+          >
+            Use invitation
+          </Button>
+          <p className="text-sm text-slate-300">
+            Already have an account? Sign in below, then accept under Community
+            invitations.
+          </p>
+          <Button variant="ghost" disabled={busy} onClick={clearInvite}>
+            Dismiss invitation
+          </Button>
+        </>
+      )}
       {flows?.supportsOidcSso && (
         <Button
           variant="primary"
@@ -142,6 +209,41 @@ export function Login({ serverUrl, onLoggedIn }: LoginProps) {
           </Button>
         </form>
       )}
+      {policy && !invitation && flows?.supportsLocalPassword && (
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setError(null);
+            setPassword("");
+            setEnterCode(false);
+            onRequest(policy, (name) => setUsername(name ?? ""));
+          }}
+        >
+          Request an account
+        </Button>
+      )}
+      {policy?.invitations === true && !invitation && (
+        <>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => setEnterCode(!enterCode)}
+          >
+            {enterCode ? "Cancel invitation" : "I have an invitation"}
+          </Button>
+          {enterCode && (
+            <InviteField
+              url={serverUrl}
+              choose={(v) => {
+                setEnterCode(false);
+                rememberInvite(v);
+              }}
+            />
+          )}
+        </>
+      )}
+      <div className="mb-auto" />
     </div>
   );
 }

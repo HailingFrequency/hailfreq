@@ -56,6 +56,7 @@ export type StationKeyEvent = { id: string; direction: "lost" } |
 
 // Source of truth for all IPC channels. Add new channels here.
 export interface IpcChannels {
+  "layout:discord": { args: [string]; result: string };
   "app:version": { args: []; result: string };
   "app:platform": { args: []; result: NodeJS.Platform };
   "station:arm": { args: [{ id: string; bindings: StationBindings }]; result: StationBindings | null };

@@ -118,7 +118,7 @@ export function Sidebar({
   return (
     <>
       <aside
-        className="flex w-20 flex-col items-center gap-3 border-r border-slate-800 bg-slate-950 py-4"
+        className="hf-servers flex w-20 flex-col items-center gap-3 border-r border-slate-800 bg-slate-950 py-4"
         onDragLeave={handleSidebarDragLeave}
       >
         {servers.map(({ entry, unreadCount, transmitting }) => (

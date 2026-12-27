@@ -6,7 +6,8 @@ import type { ServerEntry } from "@shared/types";
 // Shallow-render the root in Vitest's Node environment. Drive the boot effect
 // and commit renders explicitly so IPC can finish before the next render.
 const hooks = vi.hoisted(() => ({
-  state: undefined as unknown,
+  states: [] as unknown[],
+  slot: 0,
   refs: [] as { current: unknown }[],
   index: 0,
   boot: undefined as undefined | (() => () => void),
@@ -14,9 +15,13 @@ const hooks = vi.hoisted(() => ({
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
-  useState: (initial: unknown) => [hooks.state ??= initial, (update: unknown) => {
-    if (hooks.mounted) hooks.state = typeof update === "function" ? update(hooks.state) : update;
-  }],
+  useState: (initial: unknown) => {
+    const slot = hooks.slot++;
+    if (!(slot in hooks.states)) hooks.states[slot] = initial;
+    return [hooks.states[slot], (update: unknown) => {
+      if (hooks.mounted) hooks.states[slot] = typeof update === "function" ? update(hooks.states[slot]) : update;
+    }];
+  },
   useRef: (current: unknown) => hooks.refs[hooks.index++] ??= { current },
   useEffect: (effect: () => () => void) => { hooks.boot ??= effect; },
   useMemo: (compute: () => unknown) => compute(),
@@ -48,12 +53,13 @@ const replacement = {
 };
 function render() {
   hooks.index = 0;
-  const [sidebar, panel] = AppState().props.children;
-  return { sidebar: sidebar.props, view: panel.props.children.props };
+  hooks.slot = 0;
+  const [application, sidebar, panel] = AppState().props.children;
+  return { application: application?.props, sidebar: sidebar.props, view: panel.props.children.props };
 }
 type Args = { credentials: StoredCredentials; patch: Partial<ServerEntry> };
 async function mount(invoke: (channel: string, args: Args) => unknown) {
-  Object.assign(hooks, { state: undefined, refs: [], index: 0, boot: undefined, mounted: true });
+  Object.assign(hooks, { states: [], slot: 0, refs: [], index: 0, boot: undefined, mounted: true });
   vi.stubGlobal("window", { hailfreq: { invoke: async (channel: string, args: Args) =>
     channel === "settings:get" ? { servers: [entry] } : invoke(channel, args) } });
   AppState();
@@ -62,6 +68,20 @@ async function mount(invoke: (channel: string, args: Args) => unknown) {
   return { ...render(), unmount() { hooks.mounted = false; cleanup(); } };
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+it("keeps an application on its original server when the underlying router changes", async () => {
+  const { view, sidebar } = await mount(() => undefined);
+  const done = vi.fn();
+  view.onRequest({ mode: "approval", days: 7, requireNote: false }, done);
+  const application = render().application;
+  expect(application.url).toBe(entry.serverUrl);
+  sidebar.onAddClicked();
+  expect(render().application.url).toBe(entry.serverUrl);
+  expect(done).not.toHaveBeenCalled();
+  application.back("bravo");
+  expect(done).toHaveBeenCalledWith("bravo");
+  expect(render().application).toBeUndefined();
+});
 
 it("does not change the saved identity when the keyring rejects a replacement", async () => {
   const writes: string[] = [];

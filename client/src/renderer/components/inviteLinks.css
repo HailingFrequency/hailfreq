@@ -1,0 +1,68 @@
+.invite-manager select,
+.invite-copy {
+  display: block;
+  color: #eaf7ff;
+  border: 1px solid #35516d;
+  background: #13253b;
+  padding: 8px 10px;
+  margin-top: 5px;
+  border-radius: 7px;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+.invite-copy {
+  font: 13px monospace;
+}
+.invite-copy-btn {
+  color: #86d4ff;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 5px 0;
+}
+.invite-copy-btn:hover {
+  text-decoration: underline;
+}
+.invite-manager label {
+  display: block;
+  min-width: 0;
+  color: #c2d6ea;
+}
+.invite-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.invite-manager .invite-warn {
+  background: #39291a;
+  color: #ffda91;
+  border-radius: 8px;
+  padding: 10px;
+}
+.invite-manager input[type="checkbox"] {
+  accent-color: #52d0ee;
+}
+.invite-summary {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  color: #c4deee;
+}
+.invite-summary small {
+  color: #a6bfd8;
+}
+.invite-manager fieldset {
+  padding: 0;
+  border: none;
+}
+.invite-manager fieldset:disabled {
+  opacity: 0.72;
+}
+.invite-manager select:focus,
+.invite-copy:focus {
+  outline: 2px solid #52d0ee;
+}
+@media (max-width: 390px) {
+  .invite-settings {
+    grid-template-columns: 1fr;
+  }
+}

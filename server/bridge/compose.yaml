@@ -1,0 +1,146 @@
+name: hailfreq-bridge
+# Existing proxy terminates HTTPS and WebSockets. Not an overlay for compose.yml.
+x-synapse: &synapse-image docker.io/matrixdotorg/synapse:v1.167.1
+x-running: &running
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
+x-health: &health
+  interval: 8s
+  timeout: 5s
+  retries: 10
+  start_period: 10s
+
+services:
+  bootstrap:
+    image: *synapse-image
+    network_mode: none
+    restart: "no"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["python", "-IB", "/init.py"]
+    environment:
+      HAILFREQ_DOMAIN: ${HAILFREQ_DOMAIN:?Set a DNS hostname in .env}
+      HAILFREQ_MEDIA_IP: ${HAILFREQ_MEDIA_IP:?Set the IPv4 address reachable by clients}
+      HAILFREQ_REGISTRATION: ${HAILFREQ_REGISTRATION:-disabled}
+    volumes:
+      - ./init.py:/init.py:ro,Z
+      - matrix:/matrix
+      - pgsecret:/pgsecret
+      - mediaconfig:/media-config
+      - authkeys:/authkeys
+
+  postgres:
+    <<: *running
+    image: docker.io/postgres:16-alpine
+    networks: [db]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /pgsecret/admin
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./database.sql:/docker-entrypoint-initdb.d/01-hailfreq.sql:ro,Z
+      - pgsecret:/pgsecret:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "synapse", "-d", "synapse"]
+
+  synapse:
+    <<: *running
+    image: *synapse-image
+    user: "991:991"
+    networks: [db, backend]
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: ["python", "-IB", "/opt/hail/serve.py"]
+    environment:
+      HAILFREQ_REGISTRATION: ${HAILFREQ_REGISTRATION:-disabled}
+      HAILFREQ_REQUEST_DAYS: ${HAILFREQ_REQUEST_DAYS:-7}
+      HAILFREQ_REQUIRE_NOTE: ${HAILFREQ_REQUIRE_NOTE:-false}
+    volumes:
+      - ./serve.py:/opt/hail/serve.py:ro,Z
+      - ./hail_links.py:/opt/hail/hail_links.py:ro,Z
+      - ./hail_roles.py:/opt/hail/hail_roles.py:ro,Z
+      - ./hail_layout.py:/opt/hail/hail_layout.py:ro,Z
+      - ./hail_policy.py:/opt/hail/hail_policy.py:ro,Z
+      - ./hail_registration.py:/opt/hail/hail_registration.py:ro,Z
+      - matrix:/data
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-Ic", "from urllib.request import urlopen;urlopen('http://127.0.0.1:8008/health',timeout=3)"]
+
+  livekit:
+    <<: *running
+    image: docker.io/livekit/livekit-server:v1.14.1
+    user: "10001:10001"
+    networks: [backend]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    command: ["--config", "/media-config/livekit.yaml"]
+    volumes:
+      - mediaconfig:/media-config:ro
+    ports:
+      - "${HAILFREQ_BIND_IP:?Set host IPv4}:7881:7881/tcp"
+      - "${HAILFREQ_BIND_IP:?Set host IPv4}:7882:7882/udp"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7880/"]
+
+  livekit-auth:
+    <<: *running
+    build: ../livekit-auth
+    networks: [backend]
+    depends_on:
+      synapse: {condition: service_healthy}
+      livekit: {condition: service_healthy}
+    environment:
+      PORT: "8088"
+      HAILFREQ_REGISTRATION: ${HAILFREQ_REGISTRATION:-disabled}
+      SYNAPSE_URL: http://synapse:8008
+      LIVEKIT_URL: wss://${HAILFREQ_DOMAIN}/livekit
+      LIVEKIT_API_URL: http://livekit:7880
+    volumes:
+      - authkeys:/run/secrets:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8088/health"]
+
+  hailfreq-gateway:
+    <<: *running
+    image: docker.io/caddy:2-alpine
+    networks: [edge, backend]
+    depends_on:
+      livekit-auth: {condition: service_healthy}
+    user: "10001:10001"
+    environment:
+      HAILFREQ_DOMAIN: ${HAILFREQ_DOMAIN}
+      HAILFREQ_TRUSTED_PROXY: ${HAILFREQ_TRUSTED_PROXY:-127.0.0.1/32}
+    command: ["caddy", "run", "--adapter", "caddyfile", "--config", "/etc/caddy/gateway.caddy"]
+    volumes:
+      - ./gateway.caddy:/etc/caddy/gateway.caddy:ro,Z
+    expose: ["8080"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/lk-auth/health"]
+
+networks:
+  edge:
+    name: ${HAILFREQ_NETWORK:?Set the name of your existing proxy network}
+    external: true
+  backend:
+    driver: bridge
+  db:
+    driver: bridge
+    internal: true
+volumes:
+  database:
+  matrix:
+  pgsecret:
+  mediaconfig:
+  authkeys:

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MatrixClient } from "matrix-js-sdk";
+import { useCreationAccess } from "./useCreationAccess";
+import type { RegistrationServer } from "../matrix/registration";
 import { Button } from "./Button";
 import { startInstant } from "../matrix/operationTime";
 import { OperationStart } from "./OperationCalendar";
@@ -9,6 +11,7 @@ import type { Operation } from "../matrix/operationTypes";
 import { validateOperationForm } from "./operationFormHelpers";
 
 interface CreateOperationDialogProps {
+  server?: RegistrationServer;
   client: MatrixClient;
   open: boolean;
   onClose: () => void;
@@ -26,10 +29,12 @@ interface CreateOperationDialogProps {
  */
 export function CreateOperationDialog({
   client,
+  server,
   open,
   onClose,
   onCreated,
 }: CreateOperationDialogProps) {
+  const restriction=useCreationAccess(server,open,"missions");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [scheduledStart, setScheduledStart] = useState("");
@@ -37,12 +42,14 @@ export function CreateOperationDialog({
   const [serviceError, setServiceError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [attendance, setAttendance] = useState(false);
+  const [leadSetup, setLeadSetup] = useState(false);
 
   // Reset local state when the modal is opened/closed
   useEffect(() => {
     if (!open) {
       setName("");
       setAttendance(false);
+      setLeadSetup(false);
       setDescription("");
       setScheduledStart("");
       setFieldErrors([]);
@@ -59,6 +66,7 @@ export function CreateOperationDialog({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || restriction) return;
     setServiceError(null);
 
     const validation = validateOperationForm({
@@ -82,6 +90,7 @@ export function CreateOperationDialog({
         description.trim(),
         scheduledStart.trim() !== "" ? new Date(scheduledStart).toISOString() : undefined,
         attendance,
+        leadSetup,
       );
       onCreated(operation);
       onClose();
@@ -109,6 +118,7 @@ export function CreateOperationDialog({
         className="max-h-[94vh] w-[28rem] max-w-full overflow-y-auto rounded-lg border border-slate-800 bg-slate-900 p-6"
       >
         <h2 className="text-lg font-semibold text-brand-400">Create an operation</h2>
+        {restriction ? <div className="mt-4 space-y-4"><p role="status" className="text-slate-200">{restriction}</p><Button type="button" variant="ghost" onClick={handleClose}>Cancel</Button></div> : <>
         <p className="mt-1 text-xs text-slate-500">
           Operation details are Matrix room state, not encrypted messages.
         </p>
@@ -155,6 +165,12 @@ export function CreateOperationDialog({
           </label>
           <p className="text-xs text-slate-400">Lets members publish attendance in this new Space as unencrypted Matrix state. Does not grant radio access.</p>
 
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input type="checkbox" disabled={busy} checked={leadSetup} onChange={e => setLeadSetup(e.target.checked)} />
+            Enable ship and squad leads
+          </label>
+          <p className="text-xs text-slate-400">Let designated leads set up their own crew. Assignments, replies and room IDs are unencrypted operation state. No fleet admin or orders access.</p>
+
           {serviceError && (
             <p className="text-xs text-rose-400">{serviceError}</p>
           )}
@@ -168,6 +184,7 @@ export function CreateOperationDialog({
             Cancel
           </Button>
         </div>
+        </>}
       </form>
     </div>
   );

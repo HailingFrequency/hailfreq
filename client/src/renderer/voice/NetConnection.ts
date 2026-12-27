@@ -73,16 +73,19 @@ export class NetConnection {
   }
 
   async connect(url: string, token: string): Promise<void> {
-    await this.keyReady;
-    await this.room.connect(url, token);
+    await this.connectEncrypted(url, token, true);
   }
 
   /** Ship radio never auto-subscribes. The caller must select encrypted tracks explicitly. */
   async connectShipRadio(url: string, token: string): Promise<void> {
-    if (!this.keyReady) throw Error('Ship radio requires a media key');
+    await this.connectEncrypted(url, token, false);
+  }
+
+  private async connectEncrypted(url: string, token: string, autoSubscribe: boolean): Promise<void> {
+    if (!this.keyReady) throw Error('Voice requires a media key');
     await this.keyReady;
     await this.room.setE2EEEnabled(true);
-    await this.room.connect(url, token, { autoSubscribe: false });
+    await this.room.connect(url, token, { autoSubscribe });
     // isEncrypted checks *published* tracks, so it is always false before first PTT.
     // Wait for both the local intent and the worker acknowledgement before capture.
     const deadline = performance.now() + 3000;

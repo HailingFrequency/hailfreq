@@ -83,6 +83,23 @@ def _serve():
         "macaroon_secret_key": secrets.token_hex(32),
         "form_secret": secrets.token_hex(32),
     }
+    if "--layout-practice" in sys.argv:
+        # Only the disposable layout exercise accelerates the refill. Preserve
+        # the real 10-room burst to exercise the importer's HTTP 429 handling.
+        config["rc_room_creation"] = {"per_second": 0.4, "burst_count": 10}
+    if "--applications" in sys.argv:
+        module_dir = Path(__file__).resolve().parents[3] / "server" / "bridge"
+        sys.path.insert(0, str(module_dir))
+        config["enable_registration"] = False
+        config.pop("enable_registration_without_verification")
+        config["registration_shared_secret"] = os.environ.pop("LAB_BOOTSTRAP")
+        Path("test-guard").write_text(config["registration_shared_secret"])
+        config["modules"] = [
+            {
+                "module": "hail_registration.Registration",
+                "config": {"mode": "approval", "voice_guard_file": "test-guard"},
+            }
+        ]
     Path("homeserver.yaml").write_text(json.dumps(config))
     sys.argv[1:] = ["--config-path", "homeserver.yaml"]
     main()
@@ -128,17 +145,26 @@ def _ready(child):
 
 
 @contextlib.contextmanager
-def homeserver():
+def homeserver(bootstrap=None, *, layout_practice=False):
     """Yield an HTTP origin; stop the child and erase its data even on error."""
     with tempfile.TemporaryDirectory(prefix="hf-synapse-") as data:
         child = subprocess.Popen(
-            [sys.executable, "-I", "-B", Path(__file__).resolve(), "--child"],
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                Path(__file__).resolve(),
+                "--child",
+                *(["--applications"] if bootstrap else []),
+                *(["--layout-practice"] if layout_practice else []),
+            ],
             cwd=data,
             env={
                 "HOME": data,
                 "TMPDIR": data,
                 "PATH": "/usr/bin:/bin",
                 "LANG": "C.UTF-8",
+                **({"LAB_BOOTSTRAP": bootstrap} if bootstrap else {}),
             },
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -156,5 +182,5 @@ def homeserver():
                 child.wait()
 
 
-if __name__ == "__main__" and sys.argv[1:] == ["--child"]:
+if __name__ == "__main__" and sys.argv[1:2] == ["--child"]:
     _serve()

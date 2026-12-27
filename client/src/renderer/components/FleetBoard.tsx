@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { draftBrief } from "../voice/stationBrief";
 import { StationBrief } from "./StationBrief";
+import { ShipSummary } from "./Hangar";
 import { AssignCrew } from "./AssignCrew";
 import type { PickedSeat } from "../matrix/fleetDraft";
 import type { Person } from "../matrix/invitePeople";
@@ -401,6 +402,64 @@ export function FleetBoard({
           }}
         />
       )}
+      {roll?.rows
+        .filter(
+          (row) =>
+            row.offer &&
+            row.rsvp === "Going" &&
+            seats.some((s) => s.userId === row.id && !s.shipId),
+        )
+        .map((row) => {
+          const offer = row.offer!;
+          const taken = names.some(
+            (n) => n.trim().toLowerCase() === offer.callSign.toLowerCase(),
+          );
+          return (
+            <section
+              key={row.id}
+              className="rounded-lg border border-cyan-900 bg-slate-900 p-3"
+            >
+              <p className="break-all text-sm">
+                Ship offered by{" "}
+                <bdi>
+                  {row.name} · {row.id}
+                </bdi>
+              </p>
+              <ShipSummary offer={offer} />
+              {taken ? (
+                <p className="text-xs text-amber-200">
+                  That call sign is in use. Choose a distinct name or place this
+                  pilot manually.
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  className="rounded-md bg-cyan-300 px-3 py-2 text-sm font-semibold text-slate-950"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      addCrew(offer.callSign, [{ id: row.id, role: "Pilot" }])
+                    ) {
+                      setExtra([...names, offer.callSign]);
+                      setNote(
+                        `Drafted ${offer.callSign}. Add crew and review rooms before activation.`,
+                      );
+                    } else
+                      setNote(
+                        "Unable to draft this offer. Check the pilot’s membership.",
+                      );
+                  }}
+                >
+                  Draft <bdi>{offer.callSign}</bdi>
+                </button>
+              )}
+              <p className="mt-1 text-xs text-slate-400">
+                Adds the pilot only. Positions are suggestions, not reserved
+                seats.
+              </p>
+            </section>
+          );
+        })}
       {lane("")}
       {names.length > 0 && (
         <div className="grid items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))]">

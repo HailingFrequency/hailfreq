@@ -27,7 +27,7 @@
 
 import type { MatrixClient, Room } from "matrix-js-sdk";
 import type { HierarchyNode, HierarchyNodeType } from "./hierarchyTypes";
-import { getChannelType } from "./channels";
+import { CHANNEL_TYPE_EVENT, INDEPENDENT_VOICE, getChannelType } from "./channels";
 import { NET_PRIORITY_EVENT, NET_NAME_EVENT, SHIP_TYPE_EVENT } from "./nets";
 
 // ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ export async function buildNetNode(
       if (hr.room_id === netId) continue; // skip the parent itself
 
       const room = resolveRoom(client, hr.room_id);
-      if (!room) continue;
+      if (!room || (room.getMyMembership && room.getMyMembership() !== "join")) continue;
 
       const channelType = getChannelType(room);
       if (!channelType) continue;
@@ -139,6 +139,8 @@ export async function buildNetNode(
         type: channelType as HierarchyNodeType,
         children: [],
         netId,
+        ...(channelType === "voice" && room.currentState.getStateEvents(CHANNEL_TYPE_EVENT, "")?.getContent().value === INDEPENDENT_VOICE
+          ? { voiceRoomId: room.roomId } : {}),
       });
     }
   } catch (err) {

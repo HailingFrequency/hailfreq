@@ -4,6 +4,7 @@ import contextlib
 import datetime as dt
 import ipaddress
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -76,8 +77,9 @@ def main():
             raise RuntimeError()
         subprocess.run(["ip", "link", "set", "lo", "up"], check=True)
         stage = "synapse"
+        secret = secrets.token_urlsafe(32) if sys.argv[2] == "--login" else None
         with (
-            homeserver() as origin,
+            homeserver(secret, layout_practice=bool(secret)) as origin,
             tempfile.TemporaryDirectory() as tls,
             contextlib.ExitStack() as stack,
         ):
@@ -85,6 +87,10 @@ def main():
             issue(Path(tls))
             print("Isolated Synapse ready: loopback only, disposable TLS", flush=True)
             extra = []
+            if secret:
+                from registration import seed
+
+                (Path(tls) / "seed").write_text(seed(origin, secret))
             if sys.argv[2] == "--radio":
                 from exercise import station_services
 

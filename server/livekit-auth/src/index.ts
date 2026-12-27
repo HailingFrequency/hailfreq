@@ -1,12 +1,10 @@
 import fs from "node:fs";
+import { joinedActor, voiceAccess, VoiceGuard, voiceRoom } from "./voice.js";
 import { StationGuard } from "./guard.js";
 import { authorizeStation, Denied, issueStation, validId } from "./station.js";
 import express, { type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
-
-/** Matrix user ID format: @localpart:domain */
-const MXID_RE = /^@[^\s:]+:[^\s:]+$/;
 
 /**
  * Read a secret value, preferring /run/secrets/<name> if it exists
@@ -27,11 +25,15 @@ function readSecret(secretName: string, envFallbackName: string): string {
 
 const PORT = parseInt(process.env.PORT || "8088", 10);
 const SYNAPSE_URL = mustEnv("SYNAPSE_URL");
+const approval = process.env.HAILFREQ_REGISTRATION === "approval" || fs.existsSync('/run/secrets/hail_policy_enabled');
 const LIVEKIT_URL = mustEnv("LIVEKIT_URL");
 const LIVEKIT_API_KEY = readSecret("livekit_api_key", "LIVEKIT_API_KEY");
 const LIVEKIT_API_SECRET = readSecret("livekit_api_secret", "LIVEKIT_API_SECRET");
 
-const roomService = new RoomServiceClient(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
+// Bridge deployments keep the RoomService API off the public signaling route.
+const roomService = new RoomServiceClient(
+  process.env.LIVEKIT_API_URL || LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET,
+);
 
 const app = express();
 // Behind Caddy: trust the first proxy hop so express-rate-limit keys on the
@@ -60,9 +62,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// Rate limiting (H3): each /token call triggers 2 Synapse round-trips and a JWT
-// signing; /kick triggers 3 Synapse calls + a LiveKit admin op. Cap per-IP to
-// blunt floods / amplification against Synapse.
+// Rate limiting (H3): /token and /kick trigger multiple Synapse calls plus a
+// JWT signature or a LiveKit admin operation. Cap per-IP to blunt amplification.
 const tokenLimiter = rateLimit({
   windowMs: 60_000,
   limit: 20,
@@ -79,6 +80,17 @@ const kickLimiter = rateLimit({
 });
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
+
+if (approval) {
+  const guardKey = readSecret('hail_voice_guard', 'HAIL_VOICE_GUARD');
+  if (!/^[a-f0-9]{64}$/.test(guardKey)) throw Error('Invalid internal voice guard configuration');
+  const voiceGuard = new VoiceGuard(roomService, SYNAPSE_URL, guardKey);
+  setInterval(() => {
+    voiceGuard.sweep().then(failures => {
+      if (failures) console.warn("Voice sweep: failed requests:", failures);
+    }).catch(() => console.warn("Voice sweep failed"));
+  }, 5000).unref();
+}
 
 const guard = new StationGuard(roomService);
 setInterval(() => {
@@ -130,6 +142,11 @@ app.post("/station", stationLimiter, async (req, res) => {
   }
 });
 
+// undefined is a legacy installation; null means approval could not be verified.
+async function resolveAccess(roomId: string, token: string) {
+  if (approval) return voiceAccess(SYNAPSE_URL, roomId, { token }).catch(() => null);
+}
+
 app.post("/token", tokenLimiter, async (req: Request, res: Response) => {
   try {
     const { matrixAccessToken, matrixRoomId } = req.body as {
@@ -140,52 +157,27 @@ app.post("/token", tokenLimiter, async (req: Request, res: Response) => {
     if (!matrixAccessToken || typeof matrixAccessToken !== "string") {
       return res.status(400).json({ error: "matrixAccessToken required" });
     }
-    if (!matrixRoomId || typeof matrixRoomId !== "string" || !matrixRoomId.startsWith("!") || matrixRoomId.includes("/")) {
+    if (!validId(matrixRoomId, "!")) {
       return res.status(400).json({ error: "matrixRoomId required (Matrix room ID format)" });
     }
+    const member = await joinedActor(SYNAPSE_URL, matrixAccessToken, matrixRoomId);
+    if (member.status !== 200) return res.status(member.status).json({ error: "Matrix membership required" });
+    const access = await resolveAccess(matrixRoomId, matrixAccessToken);
+    if (access === null) return res.status(503).json({ error: "Voice policy unavailable" });
+    if (access && !access.connect) return res.status(403).json({ error: "Voice access denied" });
 
-    // 1. Validate access token via whoami
-    const whoamiResp = await fetch(`${SYNAPSE_URL}/_matrix/client/v3/account/whoami`, {
-      headers: { Authorization: `Bearer ${matrixAccessToken}` },
-    });
-    if (!whoamiResp.ok) {
-      return res.status(401).json({ error: "invalid Matrix access token" });
-    }
-    const { user_id: userId } = (await whoamiResp.json()) as { user_id: string };
-
-    // 2. Verify membership
-    const memberResp = await fetch(
-      `${SYNAPSE_URL}/_matrix/client/v3/rooms/${encodeURIComponent(matrixRoomId)}/state/m.room.member/${encodeURIComponent(userId)}`,
-      { headers: { Authorization: `Bearer ${matrixAccessToken}` } }
-    );
-    if (!memberResp.ok) {
-      return res.status(403).json({ error: "not a member of this room" });
-    }
-    const memberState = (await memberResp.json()) as { membership?: string };
-    if (memberState.membership !== "join") {
-      return res.status(403).json({ error: "not a member of this room" });
-    }
-
-    // 3. Derive LiveKit room name from Matrix room ID localpart
-    // !a1b2c3d4...:server → a1b2c3d4...
-    const colonIdx = matrixRoomId.indexOf(":");
-    const liveKitRoom =
-      colonIdx > 0 ? matrixRoomId.substring(1, colonIdx) : matrixRoomId.substring(1);
-
-    // 4. Mint LiveKit JWT
     const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
-      identity: userId,
-      // M4: 1 hour (was 6h). Limits the window in which a kicked/removed user
-      // can reconnect with a still-valid token. The client re-mints on
-      // disconnect; a proactive pre-expiry refresh would be the ideal follow-up.
-      ttl: 60 * 60,
+      identity: member.actor,
+      // Shorten the replay window for a managed initial join. LiveKit can
+      // refresh a connected participant's JWT, so expiry alone is not eviction.
+      ttl: access?.managed ? 60 : 60 * 60,
     });
     at.addGrant({
-      room: liveKitRoom,
+      room: voiceRoom(matrixRoomId, access),
       roomJoin: true,
-      canPublish: true,
-      canSubscribe: true,
-      // canPublishData intentionally omitted — voice nets don't need data channels
+      canPublish: access?.speak ?? true,
+      canSubscribe: access?.listen ?? true,
+      canPublishData: false,
     });
 
     const token = await at.toJwt();
@@ -204,38 +196,33 @@ app.post("/kick", kickLimiter, async (req: Request, res: Response) => {
       targetUserId?: string;
     };
 
-    if (!matrixAccessToken || !matrixRoomId || !matrixRoomId.startsWith("!") || matrixRoomId.includes("/") || !targetUserId) {
+    if (typeof matrixAccessToken !== "string" || !matrixAccessToken ||
+        !validId(matrixRoomId, "!") || !validId(targetUserId, "@")) {
       return res.status(400).json({ error: "matrixAccessToken, matrixRoomId, targetUserId required" });
     }
-    // M5: validate target is a well-formed Matrix user ID before passing it to
-    // the LiveKit admin API.
-    if (typeof targetUserId !== "string" || !MXID_RE.test(targetUserId)) {
-      return res.status(400).json({ error: "targetUserId must be a Matrix user ID (@user:domain)" });
-    }
-
-    // Validate the requester
-    const whoami = await fetch(`${SYNAPSE_URL}/_matrix/client/v3/account/whoami`, {
-      headers: { Authorization: `Bearer ${matrixAccessToken}` },
-    });
-    if (!whoami.ok) return res.status(401).json({ error: "invalid Matrix access token" });
-    const { user_id: requesterId } = (await whoami.json()) as { user_id: string };
+    const member = await joinedActor(SYNAPSE_URL, matrixAccessToken, matrixRoomId);
+    if (member.status !== 200) return res.status(member.status).json({ error: "Matrix membership required" });
 
     // Verify requester is an admin (PL >= 100) in the room
     const plResp = await fetch(
       `${SYNAPSE_URL}/_matrix/client/v3/rooms/${encodeURIComponent(matrixRoomId)}/state/m.room.power_levels/`,
-      { headers: { Authorization: `Bearer ${matrixAccessToken}` } }
+      { headers: { Authorization: `Bearer ${matrixAccessToken}` }, redirect: "error", signal: AbortSignal.timeout(8000) }
     );
     if (!plResp.ok) return res.status(403).json({ error: "cannot read room power levels" });
     const pl = (await plResp.json()) as {
       users?: Record<string, number>;
       users_default?: number;
     };
-    const requesterPl = pl.users?.[requesterId] ?? pl.users_default ?? 0;
-    if (requesterPl < 100) return res.status(403).json({ error: "admin power level required" });
+    const requesterPl = pl.users?.[member.actor] ?? pl.users_default ?? 0;
+    if (!Number.isSafeInteger(requesterPl) || requesterPl < 100) {
+      return res.status(403).json({ error: "admin power level required" });
+    }
 
-    // Derive LiveKit room name from Matrix room ID (same logic as /token)
-    const colonIdx = matrixRoomId.indexOf(":");
-    const liveKitRoom = colonIdx > 0 ? matrixRoomId.substring(1, colonIdx) : matrixRoomId.substring(1);
+    // Additional restriction, never a replacement for Matrix admin power.
+    const access = approval ? await voiceAccess(SYNAPSE_URL,matrixRoomId,{token:matrixAccessToken,target:targetUserId}).catch(()=>null) : undefined;
+    if (access === null) return res.status(503).json({ error: "Voice policy unavailable" });
+    if (access && access.allowed !== true) return res.status(403).json({error:'Voice removal denied'});
+    const liveKitRoom = voiceRoom(matrixRoomId, access);
 
     // Kick from LiveKit (chat membership unaffected — Matrix kick is a separate action)
     try {

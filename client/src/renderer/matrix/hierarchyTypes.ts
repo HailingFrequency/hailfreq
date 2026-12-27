@@ -10,6 +10,8 @@ export interface HierarchyNode {
   /** Parent net's Matrix room ID — set on text/voice channel nodes so the UI
    *  can look up LiveKit participants keyed by net ID. */
   netId?: string;
+  /** New standalone voice rooms use their own audience, not the parent call. */
+  voiceRoomId?: string;
 }
 
 export interface LoungeSidebarState {

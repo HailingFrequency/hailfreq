@@ -4,6 +4,8 @@
  * a JWT scoped to the LiveKit room name derived from the Matrix room ID.
  */
 
+import { VoiceJoinError } from "./voiceJoinError";
+
 export interface LiveKitTokenResponse {
   token: string;
   url: string;
@@ -14,19 +16,27 @@ export async function fetchLiveKitToken(args: {
   matrixAccessToken: string;
   matrixRoomId: string;
 }): Promise<LiveKitTokenResponse> {
-  const resp = await fetch(`${args.hailfreqAuthBaseUrl}/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      matrixAccessToken: args.matrixAccessToken,
-      matrixRoomId: args.matrixRoomId,
-    }),
-  });
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => "");
-    throw new Error(`livekit-auth token request failed: ${resp.status} ${body}`);
+  try {
+    const resp = await fetch(`${args.hailfreqAuthBaseUrl}/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        matrixAccessToken: args.matrixAccessToken,
+        matrixRoomId: args.matrixRoomId,
+      }),
+    });
+    if (resp.status === 401) throw new VoiceJoinError("session");
+    if (resp.status === 403) throw new VoiceJoinError("denied");
+    if (resp.status === 429) throw new VoiceJoinError("limited");
+    if (!resp.ok) throw new VoiceJoinError("service");
+    const data = await resp.json();
+    if (typeof data?.token !== "string" || !data.token || typeof data.url !== "string" || !data.url)
+      throw new VoiceJoinError("service");
+    return { token: data.token, url: data.url };
+  } catch (error) {
+    if (error instanceof VoiceJoinError) throw error;
+    throw new VoiceJoinError("service");
   }
-  return (await resp.json()) as LiveKitTokenResponse;
 }
 
 /** Derive the auth base URL from the Synapse homeserver URL. */

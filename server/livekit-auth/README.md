@@ -16,6 +16,14 @@ Run **one auth process per LiveKit station namespace**. The process must be able
 3. Each loop skips overlapping runs. These are polling intervals, **not a hard eviction deadline**: allow for both intervals plus state propagation, queueing, network and sequential LiveKit calls. An unavailable auth service or LiveKit admin API can delay removal indefinitely. `/health` is process liveness, not proof of enforcement.
 4. Removal is not JWT revocation. A valid original or refreshed token may reconnect and exchange media between scans. Scanning continues even with an empty registry, so replays, late joins and sessions surviving process restart are checked again. A restart loses all leases: even eligible users may be disconnected until they refresh. Independent replicas would evict one another’s users; do not scale out without coordinated lease state.
 
+## Managed community voice (approval bridge)
+
+`HAILFREQ_REGISTRATION=approval` requires the matching Synapse module, a private `SYNAPSE_URL` and the bootstrap-provisioned `/run/secrets/hail_voice_guard`. Do not route `/_hailfreq/voice-check` to the public web. The credential is independent of user tokens, LiveKit signing material and server administration. Only use the environment fallback for isolated testing.
+
+Token issuance checks the Matrix session, current membership and channel policy. The separate `hf/voice/` namespace encodes a managed room ID, not a secret. Managed grants limit publication and subscription separately and disable data publishing. A five-second sweep rechecks active managed participants using the internal credential and removes those no longer eligible, including sessions predating an auth-service restart. This is not instant token invalidation. Slow checks, service outages or reconnects can extend access between sweeps. Drain old calls before enabling the module or adopting unmanaged rooms. This policy does not replace ship-station authorization.
+
+Once activated by bootstrap, enforcement remains active with new signups disabled. The sweep also checks `hf/open/` sessions for membership loss and adoption into a managed channel. Former open sessions must disconnect and request a new token after adoption. Plain legacy room names predate this guard and must be drained at upgrade. In managed channels `/kick` requires native Matrix administrator power, View and Kick rights; it cannot target the community owner.
+
 ## Local verification
 
 `npm test` builds TypeScript and runs the Node tests. The service-level test uses synthetic users, loopback Matrix and LiveKit Twirp fixtures, and the installed LiveKit SDK. It does not run a media server or test an actual audio stream.

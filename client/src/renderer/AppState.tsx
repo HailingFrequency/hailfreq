@@ -14,6 +14,9 @@ import { QrVerification } from "./components/QrVerification";
 import type { QrMode } from "./components/QrVerification";
 import { AddServer } from "./screens/AddServer";
 import { Login } from "./screens/Login";
+import { ApplicationDialog } from "./components/RequestAccess";
+import type { Received } from "./matrix/inviteLinks";
+import type { Policy } from "./matrix/registration";
 import { EncryptionSetup } from "./screens/EncryptionSetup";
 import { RestoreFromRecoveryKey } from "./screens/RestoreFromRecoveryKey";
 import { Home } from "./screens/Home";
@@ -33,6 +36,7 @@ import { playBridgeChirp } from "./bridge/bridgeChirp";
 // ---------------------------------------------------------------------------
 
 interface ServerInstance {
+  invitation?: Received; // Renderer-only; never write a bearer to settings.
   entry: ServerEntry;
   handle?: ClientHandle;
   /**
@@ -226,6 +230,9 @@ async function initServer(
 // ---------------------------------------------------------------------------
 
 export function AppState() {
+  const [application, setApplication] = useState<{
+    url: string; policy: Policy; invitation?:Received; done: (username?:string) => void;
+  }>();
   const [state, setState] = useState<AppLevelState>({
     servers: new Map(),
     activeServerId: "",
@@ -680,14 +687,14 @@ export function AppState() {
   // -------------------------------------------------------------------------
 
   /** Called by AddServer screen after a new ServerEntry has been persisted. */
-  const handleServerAdded = useCallback(async (entry: ServerEntry) => {
+  const handleServerAdded = useCallback(async (entry: ServerEntry, invitation?: Received) => {
     const instance = await initServer(entry, {
       inputDeviceId: stateRef.current.inputDeviceId,
       outputDeviceId: stateRef.current.outputDeviceId,
     });
     setState((s) => ({
       ...s,
-      servers: new Map(s.servers).set(entry.id, instance),
+      servers: new Map(s.servers).set(entry.id, {...instance,invitation}),
       activeServerId: entry.id,
       globalScreen: { kind: "active" },
     }));
@@ -853,6 +860,7 @@ export function AppState() {
         });
         setState((s) =>
           patchServer(s, serverId, {
+            invitation: undefined,
             handle: undefined,
             voiceEngine: undefined,
             shareEngine: undefined,
@@ -1199,7 +1207,9 @@ export function AppState() {
   );
 
   return (
-    <div className="flex h-full">
+    <div className="hf-root flex h-full">
+      {application && <ApplicationDialog invitation={application.invitation} url={application.url} policy={application.policy}
+        back={(name) => { setApplication(undefined); application.done(name); }} />}
       <Sidebar
         servers={Array.from(state.servers.values()).map((s) => ({
           entry: s.entry,
@@ -1233,6 +1243,13 @@ export function AppState() {
           />
         ) : activeInstance ? (
           <ActiveServerView
+            clearInvite={()=>setState(s=>patchServer(s,activeInstance.entry.id,{invitation:undefined}))}
+            rememberInvite={(invitation)=>setState(s=>patchServer(s,activeInstance.entry.id,{invitation}))}
+            onRequest={(policy,done,invitation) => {
+              const {id,serverUrl}=activeInstance.entry;
+              setApplication({url:serverUrl,policy,invitation,done});
+              if(invitation)setState(s=>patchServer(s,id,{invitation:undefined}));
+            }}
             instance={activeInstance}
             onUnlock={async (replace) => {
               const { entry } = activeInstance;
@@ -1286,6 +1303,9 @@ export function AppState() {
 // ---------------------------------------------------------------------------
 
 interface ActiveServerViewProps {
+  clearInvite:()=>void;
+  rememberInvite:(value:Received)=>void;
+  onRequest: (policy:Policy, done:(name?:string)=>void,invitation?:Received)=>void;
   onUnlock: (replace: boolean) => Promise<void>;
   instance: ServerInstance;
   onLoggedIn: (creds: Credentials, password: string | null) => Promise<void>;
@@ -1307,6 +1327,7 @@ interface ActiveServerViewProps {
 }
 
 function ActiveServerView({
+  clearInvite,rememberInvite,onRequest,
   onUnlock,
   instance,
   onLoggedIn,
@@ -1414,6 +1435,9 @@ function ActiveServerView({
     case "login":
       return (
         <Login
+          invitation={instance.invitation} rememberInvite={rememberInvite} clearInvite={clearInvite}
+          onRequest={onRequest}
+          key={entry.id}
           serverUrl={entry.serverUrl}
           onLoggedIn={onLoggedIn}
         />
@@ -1439,7 +1463,8 @@ function ActiveServerView({
 
     case "home":
       return (
-        <Home
+        <Home key={JSON.stringify([entry.id,handle!.client.getSafeUserId()])}
+          invitation={instance.invitation} clearInvite={clearInvite}
           client={handle!.client}
           voiceEngine={voiceEngine}
           shareEngine={shareEngine}

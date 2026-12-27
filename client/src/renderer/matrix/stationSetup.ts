@@ -27,7 +27,7 @@ export function circuitAudiences(rows: SeatInput[], me: string) {
 // Matrix room v12 uses a domainless, unpadded base64url room ID.
 const roomId = /^!(?:[\w-]{43}|[^\s/:]+:[^\s/]+)$/;
 
-function validRoomId(id: string) {
+export function validRoomId(id: string) {
   return typeof id === "string" && id.length <= 255 && roomId.test(id);
 }
 
@@ -83,6 +83,7 @@ export async function createCircuit(
   name: string,
   others: string[],
   operationId?: string,
+  dutyId?: string,
 ) {
   if (operationId !== undefined) {
     const room = client.getRoom(operationId);
@@ -103,9 +104,11 @@ export async function createCircuit(
     throw Error("Invalid circuit");
   const result = await client.createRoom({
     preset: Preset.PrivateChat,
+    ...(dutyId ? {power_level_content_override:{invite:100}} : {}),
     name: `Radio · ${name.trim()}`,
     invite: [...new Set(others)],
     initial_state: [
+      ...(dutyId?[{type:"org.hailfreq.lead.room",state_key:"",content:{requestId:dutyId}}]:[]),
       {
         type: "m.room.encryption",
         state_key: "",

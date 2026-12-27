@@ -554,3 +554,79 @@ it("rejects invalid preferences and preference changes against stale attendance"
   ).rejects.toThrow();
   expect(send).not.toHaveBeenCalled();
 });
+const offer = {
+  model: "RSI Galaxy",
+  callSign: "Atlas",
+  seats: [{ role: "Medic", required: true }],
+};
+it("shares one explicit ship with a Going reply, preserves it on check-in and drops it on withdrawal", async () => {
+  const { client, put, send } = fixture();
+  const view = () => call.readRollCall(client, op)!;
+  const initial = view();
+  put(
+    check,
+    me,
+    {
+      membership: "$joined",
+      schedule: "initial",
+      rsvp: "Going",
+      preference: "Scout",
+    },
+    me,
+    "$yes",
+  );
+  await call.sendReply(client, op, view(), "Going", false, undefined, {
+    ...offer,
+    notes: "private",
+    configs: [],
+  } as typeof offer);
+  expect(send.mock.calls[0][2]).toEqual({
+    membership: "$joined",
+    schedule: "initial",
+    rsvp: "Going",
+    preference: "Scout",
+    roster: null,
+    offer,
+  });
+  put(check, me, send.mock.calls[0][2], me, "$offered");
+  const seen = view();
+  expect(seen.rows.find((s) => s.id === me)?.offer).toEqual(offer);
+  await call.sendReply(client, op, seen, "Going", true);
+  await call.sendReply(client, op, seen, "Going", false, "Medic");
+  await call.sendReply(client, op, seen, "Maybe", false);
+  await call.sendReply(client, op, seen, "Going", false, undefined, null);
+  expect(send.mock.calls.map((args) => args[2].offer)).toEqual([
+    offer,
+    offer,
+    offer,
+    undefined,
+    undefined,
+  ]);
+  await expect(
+    call.sendReply(client, op, initial, "Going", false, undefined, offer),
+  ).rejects.toThrow();
+  await expect(
+    call.sendReply(client, op, seen, "Maybe", false, undefined, offer),
+  ).rejects.toThrow();
+});
+it.each(["foreign", "stale", "malformed", "declined"])(
+  "excludes %s offers without losing other attendance",
+  (reason) => {
+    const { client, put } = fixture();
+    put(
+      check,
+      me,
+      {
+        membership: "$joined",
+        schedule: reason === "stale" ? "$old" : "initial",
+        rsvp: reason === "declined" ? "Can't go" : "Going",
+        offer: reason === "malformed" ? { ...offer, seats: "oops" } : offer,
+      },
+      reason === "foreign" ? lead : me,
+      "$ship",
+    );
+    const mine = call.readRollCall(client, op)!.rows.find((s) => s.id === me)!;
+    expect(mine.offer).toBeUndefined();
+    expect(mine.role).toBe("Pilot");
+  },
+);

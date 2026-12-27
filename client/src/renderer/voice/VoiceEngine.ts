@@ -3,6 +3,7 @@ import { StationMixer } from "../audio/StationMixer";
 import { loadMix } from "../audio/stationMix";
 import { NetConnection, type E2EEConfig } from "./NetConnection";
 import { fetchLiveKitToken, authBaseUrlFromHomeserver } from "./auth";
+import { VoiceJoinError } from "./voiceJoinError";
 import { startKeyRotationCoordinator, type RotationHandle } from "./keyRotationCoordinator";
 import { fetchSframeKey } from "./sframeKeys";
 import { createLiveKitE2EEWorker } from "./e2eeWorker";
@@ -30,7 +31,7 @@ interface NetState {
   /** Per-net duck gain (0.0–1.0). Auto-modulated by priority ducking. */
   duckGain: GainNode;
   /** Map track.sid → its source AudioNode (for cleanup on unsubscribe). Keyed by sid so multiple tracks per participant are handled correctly. */
-  trackNodes: Map<string, MediaStreamAudioSourceNode>;
+  trackNodes: Map<string, () => void>;
   /** Set of identities currently active-speaking. */
   activeSpeakers: Set<string>;
   /**
@@ -71,6 +72,21 @@ export class VoiceEngine {
   private listeners: Partial<VoiceEngineEvents> = {};
   /** The Matrix room ID currently being PTT'd into, or null when not transmitting. */
   private activePttNet: string | null = null;
+  private press?: { id: string; cancelled: boolean; track?: MediaStreamTrack };
+  private stopping = false;
+  // Voice activation needs the input between presses; listeners do not.
+  private voiceActivationInput = false;
+  private pendingMic?: Promise<MediaStreamAudioSourceNode>;
+
+  private releaseInput(): void {
+    this.voiceActivationInput = false;
+    this.micStream?.getTracks().forEach(t => t.stop());
+    this.micStream = null;
+    this.micSourceNode?.disconnect();
+    this.micSourceNode = null;
+    this.localMicAnalyser?.disconnect();
+    this.localMicAnalyser = null;
+  }
   /** The captured MediaStream (mic). Allocated lazily on first PTT or getMicSource(). */
   private micStream: MediaStream | null = null;
   private inputDeviceId?: string;
@@ -225,12 +241,7 @@ export class VoiceEngine {
     const owner: { stop: () => void; tx: string | null } = { stop, tx: null };
     this.station = owner;
     void this.audioCtx?.resume();
-    this.micStream?.getTracks().forEach(t => t.stop());
-    this.micStream = null;
-    this.micSourceNode?.disconnect();
-    this.micSourceNode = null;
-    this.localMicAnalyser?.disconnect();
-    this.localMicAnalyser = null;
+    this.releaseInput();
     let mixer: StationMixer | undefined;
     const routes = new Map<string, "crew" | "orders">();
     return {
@@ -269,7 +280,8 @@ export class VoiceEngine {
 
   /** Subscribe to a net's voice. Connects to LiveKit + sets up audio routing. */
   async monitorNet(args: { matrixRoomId: string; priority: number }): Promise<void> {
-    if (this.station || this.disposed) throw Error("Voice engine unavailable during station use");
+    if (this.station) throw new VoiceJoinError("station");
+    if (this.disposed) throw Error("Voice engine unavailable");
     this.joining++;
     try { await this.joinNet(args); } finally { this.joining--; }
   }
@@ -277,9 +289,10 @@ export class VoiceEngine {
   private async joinNet(args: { matrixRoomId: string; priority: number }): Promise<void> {
     if (this.nets.has(args.matrixRoomId)) return;
     this.ensureAudio();
+    void this.audioCtx?.resume();
 
     const accessToken = this.client.getAccessToken();
-    if (!accessToken) throw new Error("Matrix access token missing — cannot fetch LiveKit JWT");
+    if (!accessToken) throw new VoiceJoinError("session");
 
     const { token, url } = await fetchLiveKitToken({
       hailfreqAuthBaseUrl: this.authBaseUrl,
@@ -287,17 +300,9 @@ export class VoiceEngine {
       matrixRoomId: args.matrixRoomId,
     });
 
-    const keyBytes = await fetchSframeKey(this.client, args.matrixRoomId);
-    if (!keyBytes) {
-      // SECURITY (H7): refuse to join rather than silently downgrade to
-      // unencrypted voice. A missing authorized key means the net was
-      // misconfigured or key delivery was suppressed — joining unencrypted
-      // would break the privacy guarantee without the user knowing.
-      throw new Error(
-        `Refusing to monitor net ${args.matrixRoomId}: no authorized SFrame key available ` +
-          `(joining would be unencrypted)`,
-      );
-    }
+    // Never downgrade to clear audio while the authorized room key is missing.
+    const keyBytes = await fetchSframeKey(this.client, args.matrixRoomId).catch(() => null);
+    if (!keyBytes) throw new VoiceJoinError("key");
     const e2eeConfig: E2EEConfig = { keyBytes, worker: createLiveKitE2EEWorker() };
 
     const connection = new NetConnection({ e2ee: e2eeConfig });
@@ -349,7 +354,14 @@ export class VoiceEngine {
         }
       });
 
-    await connection.connect(url, token);
+    try {
+      await connection.connect(url, token);
+    } catch {
+      await connection.disconnect().catch(() => {});
+      for (const release of state.trackNodes.values()) release();
+      duckGain.disconnect(); volumeGain.disconnect();
+      throw new VoiceJoinError("connection");
+    }
     this.nets.set(args.matrixRoomId, state);
   }
 
@@ -359,12 +371,13 @@ export class VoiceEngine {
     if (!state) return;
     // Delete BEFORE disconnect so the disconnected event handler doesn't try to reconnect
     this.nets.delete(matrixRoomId);
+    if (this.press?.id === matrixRoomId || this.activePttNet === matrixRoomId) await this.stopPtt();
+    if (!this.nets.size) this.releaseInput();
     await state.connection.disconnect();
     state.duckGain.disconnect();
     state.volumeGain.disconnect();
-    for (const node of state.trackNodes.values()) {
-      node.disconnect();
-    }
+    for (const release of state.trackNodes.values()) release();
+    state.trackNodes.clear();
     const timer = this.duckHangoverTimers.get(matrixRoomId);
     if (timer) clearTimeout(timer);
     this.duckHangoverTimers.delete(matrixRoomId);
@@ -380,17 +393,34 @@ export class VoiceEngine {
   /** Push-to-talk: begin transmitting on the named net. */
   async startPtt(matrixRoomId: string): Promise<void> {
     if (this.station || this.disposed) throw Error("Station owns push-to-talk");
-    if (this.activePttNet === matrixRoomId) return;
-    if (this.activePttNet) await this.stopPtt();
+    if (this.press || this.activePttNet || this.stopping) return;
     const state = this.nets.get(matrixRoomId);
     if (!state) throw new Error(`Cannot PTT — not monitoring net ${matrixRoomId}`);
 
-    // getMicSource() lazily allocates micStream and micSourceNode together.
-    // This also pre-warms the mic so the first PTT is instant on subsequent calls.
-    await this.getMicSource();
-    const [micTrack] = this.micStream!.getAudioTracks();
-    await state.connection.startMicPublishing(micTrack.clone());
-    this.activePttNet = matrixRoomId;
+    const press: NonNullable<VoiceEngine["press"]> = { id: matrixRoomId, cancelled: false };
+    this.press = press;
+    try {
+      await this.getMicSource("ptt");
+      if (press.cancelled || this.nets.get(matrixRoomId) !== state) return;
+      press.track = this.micStream!.getAudioTracks()[0].clone();
+      await state.connection.startMicPublishing(press.track);
+      if (press.cancelled || this.nets.get(matrixRoomId) !== state) {
+        press.track.stop();
+        await state.connection.stopMicPublishing();
+        return;
+      }
+      this.activePttNet = matrixRoomId;
+    } catch (error) {
+      press.track?.stop();
+      if (press.cancelled) return;
+      throw error;
+    } finally {
+      // Permission may have completed after stopPtt ran, or publishing failed.
+      if (!this.activePttNet) {
+        this.press = undefined;
+        if (!this.voiceActivationInput) this.releaseInput();
+      }
+    }
     this.listeners.pttStateChanged?.(matrixRoomId);
 
     // Start local mic monitor if selfMonitor is enabled for this net
@@ -412,14 +442,24 @@ export class VoiceEngine {
 
   /** Release PTT — stop transmitting. */
   async stopPtt(): Promise<void> {
-    if (!this.activePttNet) return;
+    if (this.press) {
+      this.press.cancelled = true;
+      this.press.track?.stop();
+      if (!this.voiceActivationInput) this.releaseInput();
+    }
+    if (!this.activePttNet || this.stopping) return;
+    this.stopping = true;
+    this.press = undefined;
     const net = this.activePttNet;
     const state = this.nets.get(net);
-    if (state) await state.connection.stopMicPublishing();
-    // Stop local mic monitor regardless of selfMonitor flag (safe no-op if not running)
-    this.stopLocalMicMonitor(net);
-    this.activePttNet = null;
-    this.listeners.pttStateChanged?.(null);
+    try {
+      if (state) await state.connection.stopMicPublishing();
+    } finally {
+      this.stopping = false;
+      this.activePttNet = null;
+      this.stopLocalMicMonitor(net);
+      this.listeners.pttStateChanged?.(null);
+    }
 
     // Play end-of-transmission click (always the built-in click, regardless of outbound selection)
     void this.playNetChirp("builtin:click");
@@ -469,10 +509,22 @@ export class VoiceEngine {
    * cached node on subsequent calls. Calling this also pre-warms the mic so the
    * first PTT is instant.
    */
-  async getMicSource(): Promise<MediaStreamAudioSourceNode> {
+  async getMicSource(consumer: "voice" | "ptt" = "voice"): Promise<MediaStreamAudioSourceNode> {
     if (this.station || this.disposed) throw Error("Station owns microphone");
+    if (consumer === "voice") this.voiceActivationInput = true;
+    // Overlapping PTT and activation requests must not open two raw streams.
+    if (this.pendingMic) return this.pendingMic;
     this.joining++;
-    try { return await this.prepareMic(); } finally { this.joining--; }
+    try {
+      this.pendingMic = this.prepareMic();
+      return await this.pendingMic;
+    } catch (error) {
+      this.releaseInput();
+      throw error;
+    } finally {
+      this.pendingMic = undefined;
+      this.joining--;
+    }
   }
 
   private async prepareMic(): Promise<MediaStreamAudioSourceNode> {
@@ -506,15 +558,7 @@ export class VoiceEngine {
     this.inputDeviceId = opts.inputDeviceId;
     this.outputDeviceId = opts.outputDeviceId;
     await this.applyOutputDevice();
-    if (inputChanged && this.micStream) {
-      this.micStream.getTracks().forEach((t) => t.stop());
-      this.micStream = null;
-      if (this.micSourceNode) {
-        this.micSourceNode.disconnect();
-        this.micSourceNode = null;
-        this.localMicAnalyser = null;
-      }
-    }
+    if (inputChanged && this.micStream) this.releaseInput();
   }
 
   private async applyOutputDevice(): Promise<void> {
@@ -597,10 +641,17 @@ export class VoiceEngine {
   private handleTrackSubscribed(state: NetState, track: RemoteAudioTrack, participant: RemoteParticipant): void {
     if (!this.audioCtx) return;
     if (!track.sid) return; // sid is undefined for unpublished tracks; skip
+    // Chromium requires a playing element for remote WebRTC audio to
+    // flow into Web Audio. Keep it silent: only the mixer should be heard.
+    state.trackNodes.get(track.sid)?.();
+    const sink = new Audio();
+    sink.muted = true;
+    sink.volume = 0;
+    track.attach(sink);
     const stream = new MediaStream([track.mediaStreamTrack]);
     const source = this.audioCtx.createMediaStreamSource(stream);
     source.connect(state.volumeGain);
-    state.trackNodes.set(track.sid, source);
+    state.trackNodes.set(track.sid, () => { source.disconnect(); track.detach(sink); });
 
     // Inbound chirp debounce: only play the inbound tone if this participant has
     // been silent for at least INBOUND_CHIRP_DEBOUNCE_MS. New participants (not yet
@@ -618,9 +669,9 @@ export class VoiceEngine {
 
   private handleTrackUnsubscribed(state: NetState, track: RemoteAudioTrack, _participant: RemoteParticipant): void {
     if (!track.sid) return;
-    const node = state.trackNodes.get(track.sid);
-    if (node) {
-      node.disconnect();
+    const release = state.trackNodes.get(track.sid);
+    if (release) {
+      release();
       state.trackNodes.delete(track.sid);
     }
   }

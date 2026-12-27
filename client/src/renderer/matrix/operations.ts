@@ -4,6 +4,8 @@ import { OperationState } from "./operationTypes";
 import type { Operation, Roster, RosterEntry } from "./operationTypes";
 
 export const OPERATION_EVENT = "org.hailfreq.operation";
+export const LEAD_REQUEST = "org.hailfreq.lead.request";
+export const LEAD_REPLY = "org.hailfreq.lead.reply";
 export const ATTENDANCE_EVENT = "org.hailfreq.attendance";
 export const SCHEDULE_EVENT = "org.hailfreq.schedule";
 export const ROSTER_EVENT = "org.hailfreq.roster";
@@ -87,6 +89,7 @@ export async function createOperation(
   description: string,
   scheduledStart?: string,
   attendance = false,
+  leadSetup = false,
 ): Promise<Operation> {
   const commanderId = (client as any).getUserId() as string;
   const createdAt = new Date().toISOString();
@@ -104,6 +107,7 @@ export async function createOperation(
   }
 
   if (attendance) opContent.attendance = true;
+  if (leadSetup) opContent.leadSetup = true;
 
   const create = await (client as any).createRoom({
     preset: "private_chat" as any,
@@ -129,13 +133,18 @@ export async function createOperation(
 
   // Never replace the server's event rules with a partial createRoom override.
   // This is opt-in, only in a brand new Space, before inviting anyone.
-  if (attendance) {
+  if (attendance || leadSetup) {
     try {
       const rules = await client.getStateEvent(operationId, "m.room.power_levels" as any, "");
       if (rules && typeof rules.events === "object" && rules.events !== null && !Array.isArray(rules.events) &&
-          !Object.hasOwn(rules.events, ATTENDANCE_EVENT)) {
+          (!attendance || !Object.hasOwn(rules.events, ATTENDANCE_EVENT)) &&
+          (!leadSetup || (!Object.hasOwn(rules.events, LEAD_REQUEST) && !Object.hasOwn(rules.events, LEAD_REPLY)))) {
         await client.sendStateEvent(operationId, "m.room.power_levels" as any, {
-          ...rules, events: { ...rules.events, [ATTENDANCE_EVENT]: 0 },
+          ...rules, events: {
+            ...rules.events,
+            ...(attendance ? { [ATTENDANCE_EVENT]: 0 } : {}),
+            ...(leadSetup ? { [LEAD_REQUEST]: 100, [LEAD_REPLY]: 0 } : {}),
+          },
         }, "");
       }
     } catch {

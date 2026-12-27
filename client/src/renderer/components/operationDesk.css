@@ -15,6 +15,7 @@
   color-scheme: dark;
 }
 .hf-scroll {
+  scroll-padding-top: 60px;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -24,36 +25,16 @@
   isolation: isolate;
   position: relative;
   overflow: hidden;
-  background: linear-gradient(
-    163deg,
-    #0b1825 14%,
-    #2d3046 48%,
-    #ae6463 81%,
-    #f9b875
-  );
+  background: #101d30 url("./nightfall.webp") 75% 50% / cover no-repeat;
 }
-.hf-sky:before {
-  position: absolute;
-  content: "";
-  width: 182px;
-  aspect-ratio: 1;
-  right: 9%;
-  top: -56px;
-  border-radius: 50%;
-  background: linear-gradient(148deg, #192739 20%, #37324b 69%, #c27c74);
-  box-shadow:
-    2px 3px 4px #ffbe93,
-    10px 12px 60px #ffac6d88;
-}
-.hf-horizon {
-  height: 100%;
-  width: 100%;
-  position: absolute;
-  inset: 0;
+.hf-kicker span[data-state="active"] {
+  color: #7af2cb;
+  background: #133b37;
 }
 .hf-title {
   position: relative;
-  padding: 22px clamp(14px, 3cqw, 36px);
+  padding: 28px clamp(14px, 3cqw, 36px);
+  padding-right: clamp(105px, 18cqw, 215px);
   background: linear-gradient(90deg, #0f1824 0%, #101a28d9 36%, #0f192420 84%);
   text-shadow: 0 1px 5px #061220;
 }
@@ -85,22 +66,96 @@
   padding: 3px 7px;
   margin-right: 10px;
 }
-.hf-brief {
-  background: #101a24;
-  padding: 9px clamp(14px, 3cqw, 36px) 0;
+.hf-brief-button,
+.hf-seat-actions button,
+.hf-filters button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 8px;
+  background: #1b2938;
+  color: #dae8f4;
   font-size: 13px;
-  color: #d7dfea;
+  font-weight: 550;
+  border: 1px solid #334553;
+  padding: 8px 11px;
 }
-.hf-brief summary {
-  cursor: pointer;
-  width: fit-content;
-  font-weight: 600;
+.hf-brief-button {
+  position: absolute;
+  right: 14px;
+  top: 18px;
+  background: #0c1421d9;
+  color: #fff;
+  border-color: #ffffff44;
+}
+.hf-brief {
+  margin: auto;
+  width: min(94vw, 550px);
+  padding: 22px;
+  border: 1px solid #35485a;
+  border-radius: 16px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  background: #131f2b;
+  color: #e5eff6;
+}
+.hf-brief::backdrop {
+  background: #050b15c9;
 }
 .hf-brief p {
-  margin: 8px 0;
-  white-space: pre-wrap;
+  margin-top: 16px;
+}
+.hf-brief h3 {
+  font-size: 24px;
+  font-weight: 700;
+  margin: 16px 0 10px;
+}
+.hf-filters,
+.hf-seat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+.hf-filters button[aria-pressed="true"] {
+  background: #123945;
+  border-color: #377783;
+  color: var(--signal);
+}
+.hf-filters button:disabled {
+  opacity: 0.55;
+}
+.hf-seat-actions button {
+  flex: 1 1 auto;
+}
+.hf-seat-actions svg {
+  flex: none;
+}
+.hf-manifest {
+  outline: none;
+  scroll-margin-top: 60px;
+}
+.hf-desk nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.hf-setup > fieldset > details {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #162331;
+  min-width: 0;
+}
+.hf-setup > fieldset > details > summary {
+  font-weight: 650;
+  color: var(--signal);
 }
 .hf-desk nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   gap: clamp(10px, 3cqw, 28px);
@@ -351,9 +406,43 @@
     font-size: 12px;
   }
   .hf-title {
-    background: linear-gradient(90deg, #101926ee, #101b2555);
+    padding: 14px;
+    padding-top: 18px;
+    background: linear-gradient(90deg, #101926ee, #101b2544);
   }
   .hf-desk footer button {
     padding: 8px;
+  }
+}
+@container desk (max-width:700px) {
+  .hf-brief-button {
+    top: 8px;
+    right: 10px;
+    padding: 6px 8px;
+  }
+  .hf-title .hf-kicker {
+    padding-right: 92px;
+  }
+  .hf-title h2 {
+    margin-top: 18px;
+  }
+  .hf-desk nav button svg {
+    display: none;
+  }
+  .hf-filters button {
+    font-size: 12px;
+    padding: 7px;
+  }
+  .hf-desk nav {
+    gap: 14px;
+  }
+  .hf-ship li {
+    padding: 10px;
+  }
+  .hf-desk nav button {
+    padding: 11px 0;
+  }
+  .hf-sky {
+    background-position: 72% center;
   }
 }

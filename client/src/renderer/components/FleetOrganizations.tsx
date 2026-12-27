@@ -1,3 +1,5 @@
+import { useCreationAccess } from "./useCreationAccess";
+import type { RegistrationServer } from "../matrix/registration";
 import { OrganizationPeople, Player } from "./InvitePeople";
 import { playerName } from "../matrix/invitePeople";
 import { useEffect, useRef, useState } from "react";
@@ -57,16 +59,19 @@ function Members({ room }: { room: Room }) {
 }
 
 export function FleetOrganizations({
+  server,
   client,
   close,
   operation,
 }: {
+  server?: RegistrationServer;
   client: MatrixClient;
   close: () => void;
   operation?: { name: string; open: (organization: string) => void };
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const rooms = managedOrganizations(client);
+  const restriction=useCreationAccess(server,true,"organizations");
   const [selected, setSelected] = useState(() =>
     rooms.length === 1 ? rooms[0].roomId : "",
   );
@@ -149,7 +154,7 @@ export function FleetOrganizations({
             </bdi>
           </div>
         )}
-        {!selected && <h3 className="font-semibold">Set up your own fleet</h3>}
+        {!selected && !restriction && <h3 className="font-semibold">Set up your own fleet</h3>}
         {(rooms.length > 0 || selected) && (
           <label className="block font-medium">
             Managed organization
@@ -171,7 +176,7 @@ export function FleetOrganizations({
             </select>
           </label>
         )}
-        {!selected ? (
+        {!selected && restriction ? <p role="status" className="text-slate-200">{restriction}</p> : !selected ? (
           <>
             <label className="block font-medium">
               Organization name

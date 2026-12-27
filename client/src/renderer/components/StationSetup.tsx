@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { UnitLeads } from "./UnitLeads";
 import { FleetPreflight } from "./FleetPreflight";
 import { FleetBoard } from "./FleetBoard";
 import { assignStandby, moveSeat, type PickedSeat } from "../matrix/fleetDraft";
@@ -252,6 +253,15 @@ export function StationSetup({
       disabled={working}
       className="space-y-3 border-t border-slate-800 pt-4 text-sm text-slate-300"
     >
+      {config?.leadSetup === true && me !== operation.commanderId && (
+        <UnitLeads
+          client={client}
+          id={operation.id}
+          org={org}
+          seats={seats}
+          players={players}
+        />
+      )}
       <details>
         <summary className="cursor-pointer">Create a private circuit</summary>
         <p className="my-3">
@@ -341,6 +351,9 @@ export function StationSetup({
             Choose existing rooms below the roster or create new ones in Fleet
             preflight. Only joined, encrypted rooms with the exact audience
             appear. Verify the full ID, not just the name. For other ships,
+            {config?.leadSetup === true
+              ? "use Ship and squad leads below the draft or "
+              : ""}
             paste the room ID from each crew lead. The server checks those rooms
             when operators check assignment.
           </p>
@@ -383,6 +396,19 @@ export function StationSetup({
             }}
             setCircuit={applyCircuit}
           />
+          {config?.leadSetup === true && (
+            <UnitLeads
+              client={client}
+              id={operation.id}
+              org={org}
+              seats={seats}
+              players={players}
+              apply={(next) => {
+                setRows(new Map(next.map((s) => [s.userId, s])));
+                setResult("");
+              }}
+            />
+          )}
           <details className="my-3">
             <summary className="cursor-pointer text-xs text-slate-400">
               Individual ship and room IDs

@@ -1,3 +1,4 @@
+import { readOffer, type ShipOffer } from "./hangar";
 import { playerName } from "./invitePeople";
 import type { MatrixClient } from "matrix-js-sdk";
 import type { Operation, RosterEntry } from "./operationTypes";
@@ -31,6 +32,7 @@ export function canVolunteer(reply: Reply) {
 }
 export interface Seat {
   preference?: CrewRole;
+  offer?: ShipOffer;
   id: string;
   name: string;
   ship: string;
@@ -157,7 +159,9 @@ export function readRollCall(
       stamp.schedule === schedule;
     const rsvp: Reply =
       current && choices.includes(stamp.rsvp) ? stamp.rsvp : "No reply";
+    const offer = rsvp === "Going" ? readOffer(stamp?.offer) : undefined;
     rows.push({
+      ...(offer ? { offer } : {}),
       id,
       name: playerName(id, name),
       ...(stamp && canVolunteer(rsvp) && crewRoles.includes(stamp.preference)
@@ -212,10 +216,14 @@ export async function sendReply(
   rsvp: Reply,
   checked: boolean,
   preference?: CrewRole | null,
+  offer?: ShipOffer | null,
 ) {
   const live = readRollCall(client, op);
   const mine = live?.rows.find((row) => row.id === live.me);
+  const proposed = readOffer(offer === undefined ? mine?.offer : offer);
   if (
+    (offer != null &&
+      (!proposed || rsvp !== "Going" || mine?.rsvp !== "Going")) ||
     !live?.writable ||
     live.pending ||
     !mine ||
@@ -249,6 +257,7 @@ export async function sendReply(
         rsvp,
         roster: checked ? live.roster : null,
         ...(canVolunteer(rsvp) && shared ? { preference: shared } : {}),
+        ...(rsvp === "Going" && proposed ? { offer: proposed } : {}),
       },
       live.me,
     );

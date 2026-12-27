@@ -331,9 +331,17 @@ export function StationPanel({
         releaseLocal();
         setView(next);
       }}
-      respond={async (reply, check, preference) => {
+      respond={async (reply, check, preference, offer) => {
         if (!roll) throw Error("Roll call unavailable");
-        await sendReply(client, operation, roll, reply, check, preference);
+        await sendReply(
+          client,
+          operation,
+          roll,
+          reply,
+          check,
+          preference,
+          offer,
+        );
       }}
       status={status}
       transmission={
