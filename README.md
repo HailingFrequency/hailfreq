@@ -10,6 +10,12 @@ Built for guilds that want their own infrastructure instead of trusting a third 
 
 **Client v0.3.0 · server kit-v0.3.1 — testing, security-hardened.** The full planned feature set is shipped (server kit, multi-net voice, admin board, Star Citizen integration, focused-app PTT, screen sharing, cross-server net bridges), plus a security-hardening pass: voice-E2EE key authorization, Electron sandbox/CSP/fuses, and a hardened, podman-compatible server kit. Expect rough edges; report what breaks.
 
+### In development: ship radio
+
+On this branch, [Operations → Ship radio](client/radio/matrix/README.md) connects the desktop client to Matrix organization membership, crew assignments, separately keyed intercoms and optional orders. It requires the matching development auth service. See the setup, reproducible three-account test and revocation limits before trying it.
+
+The [ship radio test bench](client/radio/README.md) is a separate Linux experiment, not part of the desktop release. Try a two-way crew intercom while switching a captain's orders on and off. The bench includes reproducible checks, a [physical phone test report](client/radio/README.md#what-we-tested), and the limitations of its trusted launcher. The test suite uses synthetic audio; the phone report describes a listening test, not a latency benchmark.
+
 ## Quick start
 
 ### Join a server (use the client)
@@ -119,7 +125,7 @@ Bridges are an exception: the **bridge operator** can decrypt both nets (they ho
 ## Known limitations (v0.1)
 
 - **macOS not supported** in the foreseeable future. Linux + Windows only.
-- **Wayland focused-app PTT** falls open (no portable focused-window API on Wayland). X11 sessions work normally.
+- **Wayland focused-app PTT:** ordinary voice nets cannot check window focus. Experimental [Ship radio global PTT](client/radio/matrix/README.md#push-to-talk-while-playing) uses desktop shortcuts and refuses to arm on Wayland when focus restrictions are enabled.
 - **Star Citizen destruction parser** is best-effort; the regex anchors on `<Vehicle Destruction>` / `<EntityDestroyed>` and may need refinement against real crash logs.
 - **Net bridges have no auto-failover or sequence-number dedup** — multiple operators running the same bridge cause brief audio duplicates; coordinate manually via visible status indicators.
 - **Screen sharing system audio** works on entire-screen sources only (Chromium constraint); window-specific shares are typically silent.

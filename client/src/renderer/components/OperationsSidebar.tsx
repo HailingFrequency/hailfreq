@@ -2,6 +2,7 @@ import type { HierarchyNode } from "../matrix/hierarchyTypes";
 import type { Operation } from "../matrix/operationTypes";
 import { flattenForOperations } from "../matrix/hierarchyFlattener";
 import { operationStateBadge } from "./sidebarModeHelpers";
+import { OperationStart } from "./OperationCalendar";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { ChannelList } from "./ChannelList";
 
@@ -12,7 +13,7 @@ export interface OperationsSidebarProps {
   expandedIds: Set<string>;
   onSelectChannel: (id: string) => void;
   onToggleExpand: (id: string) => void;
-  /** When provided, an "＋ Invite crew" button is shown in the operation header card. */
+  /** When provided, a named invite button is shown in the operation header card. */
   onInvite?: () => void;
   /** When provided, a "＋ New Operation" button is shown in the empty state. */
   onCreateOperation?: () => void;
@@ -74,13 +75,14 @@ export function OperationsSidebar({
             {badge.label}
           </span>
         </div>
+        <div className="mt-2"><OperationStart start={operation.scheduledStart} /></div>
         {onInvite && (
           <button
             type="button"
             onClick={onInvite}
-            className="mt-1.5 w-full rounded border border-slate-600 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-slate-100 transition-colors"
+            className="mt-3 w-full break-all rounded-md bg-cyan-300 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-200"
           >
-            ＋ Invite crew
+            Invite crew to <bdi>{operation.name}</bdi>
           </button>
         )}
       </div>

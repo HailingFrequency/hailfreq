@@ -86,6 +86,14 @@ describe("validateOperationForm — description validation", () => {
 describe("validateOperationForm — scheduledStart validation", () => {
   const FIXED_NOW = new Date("2026-06-12T12:00:00.000Z");
 
+  it("rejects impossible dates instead of silently moving the operation", () => {
+    const result = validateOperationForm(
+      { name: "Test", description: "Patrol", scheduledStart: "2027-02-29T19:00" },
+      FIXED_NOW,
+    );
+    expect(result.ok).toBe(false);
+  });
+
   it("returns ok:true when scheduledStart is absent", () => {
     const result = validateOperationForm(
       { name: "Op Alpha", description: "Desc" },

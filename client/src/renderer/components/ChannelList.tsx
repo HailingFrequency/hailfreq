@@ -8,11 +8,12 @@ export interface ChannelListProps {
   onSelectChannel: (id: string) => void;
   onToggleExpand: (id: string) => void;
   /**
-   * Optional handler to add a text channel to a net/ship node. When provided, a
-   * "+ Channel" button appears on hover for net/ship rows. When undefined, no
+   * Optional handler to add a channel to a net/ship node. When provided, a
+   * "+ Channel" button appears for net/ship rows. When undefined, no
    * button is shown (preserves backwards compat for OperationsSidebar).
    */
   onAddChannel?: (netId: string) => void;
+  canAddChannel?: (netId:string)=>boolean;
   /**
    * Connected participants per net room ID: netId → [matrixUserId, ...].
    * When provided, voice channel rows render participant names below them,
@@ -28,7 +29,7 @@ export interface ChannelListProps {
   localUserId?: string;
   /** Display name resolver: matrixUserId → human-readable name. */
   resolveDisplayName?: (userId: string) => string;
-  /** Called when user left-clicks a voice channel — joins immediately. Net room ID passed (node.netId ?? node.id). */
+  /** Called when user left-clicks a voice channel — joins immediately. Net room ID passed (node.voiceRoomId ?? node.netId ?? node.id). */
   onVoiceChannelClick?: (netRoomId: string) => void;
   /** Called when user right-clicks a voice channel. Passes net room ID + pointer position for context menu. */
   onVoiceChannelRightClick?: (netRoomId: string, x: number, y: number) => void;
@@ -50,6 +51,7 @@ interface ChannelListRowProps {
   onSelectChannel: (id: string) => void;
   onToggleExpand: (id: string) => void;
   onAddChannel?: (netId: string) => void;
+  canAddChannel?: (netId:string)=>boolean;
   voiceParticipants?: ReadonlyMap<string, readonly string[]>;
   activeSpeakers?: ReadonlyMap<string, ReadonlySet<string>>;
   localUserId?: string;
@@ -67,6 +69,7 @@ function ChannelListRow({
   onSelectChannel,
   onToggleExpand,
   onAddChannel,
+  canAddChannel: mayAdd,
   voiceParticipants,
   activeSpeakers,
   localUserId,
@@ -82,9 +85,8 @@ function ChannelListRow({
   const selectable = isSelectableNode(node);
   const icon = nodeIcon(node);
 
-  // The net room ID for voice nodes (parent Space ID for child voice channels,
-  // or the node's own ID for backwards-compat private_chat nets).
-  const voiceNetId = node.type === "voice" ? (node.netId ?? node.id) : null;
+  // Separate calls use their own room. Older voice labels use the parent net.
+  const voiceNetId = node.type === "voice" ? (node.voiceRoomId ?? node.netId ?? node.id) : null;
   const isConnected = voiceNetId !== null && voiceNetId === connectedVoiceRoomId;
 
   function handleVoiceContextMenu(e: React.MouseEvent) {
@@ -96,7 +98,7 @@ function ChannelListRow({
   // "+ Channel" affordance: only for net/ship structural nodes, and only when
   // the caller wired up an onAddChannel handler.
   const canAddChannel =
-    onAddChannel !== undefined && (node.type === "net" || node.type === "ship");
+    onAddChannel !== undefined && (node.type === "net" || node.type === "ship") && (!mayAdd || mayAdd(node.id));
 
   // Indent: 12 px base + 16 px per depth level, matches the dense sidebar aesthetic
   const paddingLeft = 12 + depth * 16;
@@ -209,14 +211,14 @@ function ChannelListRow({
           )}
         </button>
 
-        {/* "+ Channel" button — net/ship rows only, revealed on hover */}
+        {/* "+ Channel" button — net/ship rows only, always visible */}
         {canAddChannel && (
           <button
             type="button"
             onClick={handleAddChannelClick}
             aria-label={`Add channel to ${node.name}`}
             title={`Add channel to ${node.name}`}
-            className="shrink-0 ml-1 mr-2 rounded px-1.5 py-0.5 text-xs font-semibold text-slate-500 opacity-0 transition-all hover:bg-brand-500/20 hover:text-brand-300 focus:opacity-100 group-hover:opacity-100 group-hover:text-brand-400"
+            className="shrink-0 ml-1 mr-2 rounded px-1.5 py-0.5 text-xs font-semibold text-brand-400 transition-colors hover:bg-brand-500/20 hover:text-brand-300"
           >
             ＋ Channel
           </button>
@@ -232,6 +234,7 @@ function ChannelListRow({
           onSelectChannel={onSelectChannel}
           onToggleExpand={onToggleExpand}
           onAddChannel={onAddChannel}
+          canAddChannel={mayAdd}
           voiceParticipants={voiceParticipants}
           activeSpeakers={activeSpeakers}
           localUserId={localUserId}
@@ -245,7 +248,7 @@ function ChannelListRow({
 
       {/* Discord-style: participants listed under a voice channel whenever the row is visible */}
       {node.type === "voice" && (() => {
-        const netId = node.netId ?? node.id.replace(/#voice$/, "");
+        const netId = node.voiceRoomId ?? node.netId ?? node.id.replace(/#voice$/, "");
         const participants = voiceParticipants?.get(netId);
         if (!participants || participants.length === 0) return null;
         const speakers = activeSpeakers?.get(netId) ?? new Set<string>();
@@ -303,6 +306,7 @@ export function ChannelList({
   onSelectChannel,
   onToggleExpand,
   onAddChannel,
+  canAddChannel: mayAdd,
   voiceParticipants,
   activeSpeakers,
   localUserId,
@@ -325,6 +329,7 @@ export function ChannelList({
           onSelectChannel={onSelectChannel}
           onToggleExpand={onToggleExpand}
           onAddChannel={onAddChannel}
+          canAddChannel={mayAdd}
           voiceParticipants={voiceParticipants}
           activeSpeakers={activeSpeakers}
           localUserId={localUserId}

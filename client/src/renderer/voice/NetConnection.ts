@@ -27,6 +27,7 @@ export interface E2EEConfig {
  */
 export class NetConnection {
   private readonly room: Room;
+  private readonly keyReady?: Promise<void>;
   private listeners: Partial<NetConnectionEvents> = {};
 
   constructor(opts?: { e2ee?: E2EEConfig }) {
@@ -45,7 +46,7 @@ export class NetConnection {
 
     // Set the key immediately after Room construction if E2EE is configured.
     if (opts?.e2ee && keyProvider) {
-      void keyProvider.setKey(opts.e2ee.keyBytes.buffer as ArrayBuffer);
+      this.keyReady = keyProvider.setKey(opts.e2ee.keyBytes.slice().buffer);
     }
 
     this.room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
@@ -72,7 +73,28 @@ export class NetConnection {
   }
 
   async connect(url: string, token: string): Promise<void> {
-    await this.room.connect(url, token);
+    await this.connectEncrypted(url, token, true);
+  }
+
+  /** Ship radio never auto-subscribes. The caller must select encrypted tracks explicitly. */
+  async connectShipRadio(url: string, token: string): Promise<void> {
+    await this.connectEncrypted(url, token, false);
+  }
+
+  private async connectEncrypted(url: string, token: string, autoSubscribe: boolean): Promise<void> {
+    if (!this.keyReady) throw Error('Voice requires a media key');
+    await this.keyReady;
+    await this.room.setE2EEEnabled(true);
+    await this.room.connect(url, token, { autoSubscribe });
+    // isEncrypted checks *published* tracks, so it is always false before first PTT.
+    // Wait for both the local intent and the worker acknowledgement before capture.
+    const deadline = performance.now() + 3000;
+    while (!this.room.isE2EEEnabled && performance.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    if (!this.room.localParticipant.isE2EEEnabled || !this.room.isE2EEEnabled) {
+      throw Error('Local encryption not enabled');
+    }
   }
 
   /**

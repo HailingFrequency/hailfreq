@@ -27,6 +27,8 @@ export interface RosterEntry {
   /** Free-form position title (e.g., "Helm Operator", "Captain"). */
   role: string;
   status: RosterEntryStatus;
+  /** Explicit orders listener. Role titles never grant voice privileges. */
+  orders?: boolean;
 }
 
 export interface Roster {

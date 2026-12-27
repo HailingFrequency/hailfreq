@@ -1,0 +1,372 @@
+.cl-panel {
+  margin: auto;
+  width: min(1100px, calc(100vw - 28px));
+  height: min(800px, calc(100dvh - 28px));
+  max-width: 100vw;
+  max-height: 100dvh;
+  border-radius: 16px;
+  border: 1px solid #385068;
+  background: #101b2b;
+  color: #eef4ff;
+  box-shadow: 0 26px 88px #0008;
+  padding: 0;
+  overflow: hidden;
+  font:
+    14px/1.48 Inter,
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+}
+.cl-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+.cl-panel::backdrop {
+  background: #020712cc;
+}
+.cl-panel * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.cl-panel :focus-visible {
+  outline: 2px solid #74ddff;
+  outline-offset: 2px;
+}
+.cl-panel :disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.cl-header,
+.cl-tabs,
+.cl-notice,
+.cl-buttons,
+.cl-row,
+.cl-chips,
+.cl-chips span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cl-header,
+.cl-tabs {
+  background: #0b1626;
+  padding: 20px 25px;
+}
+.cl-header,
+.cl-notice {
+  justify-content: space-between;
+}
+.cl-header small {
+  color: #79deff;
+  letter-spacing: 0.12em;
+  font-size: 11px;
+  font-weight: 700;
+}
+.cl-header h2 {
+  font-size: 23px;
+  line-height: 1.3;
+  font-weight: 650;
+}
+.cl-tabs {
+  padding-block: 0;
+  border-bottom: 1px solid #29394e;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.cl-header button,
+.cl-grid button,
+.cl-notice button,
+.cl-tabs button {
+  font:
+    600 13px/1.25 Inter,
+    system-ui,
+    sans-serif;
+  color: inherit;
+  padding: 10px 13px;
+  border: 1px solid #385068;
+  border-radius: 8px;
+  background: #1b2c42;
+  cursor: pointer;
+}
+.cl-tabs button {
+  padding: 12px 0;
+  border: none;
+  background: none;
+  color: #9dafc8;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.cl-tabs button[aria-current] {
+  color: #76ddfa;
+  border-bottom-color: currentColor;
+}
+.cl-grid .cl-primary {
+  background: #79deff;
+  border-color: transparent;
+  color: #102536;
+}
+.cl-header button:enabled:hover,
+.cl-grid button:enabled:hover,
+.cl-notice button:hover {
+  border-color: #79deff;
+  filter: brightness(1.1);
+}
+.cl-buttons {
+  flex: none;
+}
+.cl-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 22px;
+}
+.cl-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.cl-grid section,
+.cl-grid fieldset,
+.cl-review,
+.cl-grid article,
+.cl-grid label:not(:has(input[type="checkbox"])),
+.cl-confirm {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.cl-grid fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.cl-grid article,
+.cl-empty,
+.cl-confirm {
+  background: #0b1626;
+  border: 1px solid #2a4058;
+  border-radius: 10px;
+  padding: 14px;
+}
+.cl-grid h3 {
+  font-size: 18px;
+  font-weight: 650;
+}
+.cl-grid hr {
+  border: 0;
+  border-top: 1px solid #2b4059;
+}
+.cl-grid p,
+.cl-grid small,
+.cl-content > p {
+  color: #b0c2d9;
+}
+.cl-grid input:not([type="checkbox"]),
+.cl-grid select,
+.cl-grid textarea {
+  display: block;
+  font: inherit;
+  background: #091425;
+  color: #edf5ff;
+  border-radius: 7px;
+  border: 1px solid #3c5570;
+  width: 100%;
+  padding: 10px;
+}
+.cl-grid textarea {
+  resize: vertical;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+}
+.cl-grid label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cl-grid input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #79deff;
+  flex: none;
+}
+.cl-chips {
+  flex-wrap: wrap;
+}
+.cl-chips span {
+  border: 1px solid #354e6b;
+  background: #19314a;
+  border-radius: 20px;
+  padding: 4px 10px;
+}
+.cl-chips i {
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+.cl-row {
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid #233348;
+}
+.cl-row small {
+  margin-left: auto;
+}
+.cl-row details {
+  flex-basis: 100%;
+}
+.cl-grid summary {
+  color: #89dbff;
+  cursor: pointer;
+}
+.cl-grid details p {
+  font-size: 12px;
+  margin-top: 7px;
+}
+.cl-warnings {
+  background: #352b1e;
+  color: #ffdb99;
+  border: 1px solid #755a2b;
+  border-radius: 10px;
+  padding: 15px;
+}
+.cl-warnings ul {
+  padding-left: 15px;
+  list-style: disc;
+}
+.cl-notice,
+.cl-status {
+  padding: 12px 22px;
+  background: #153342;
+  color: #96efd6;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 28vh;
+}
+.cl-panel .cl-status[role="alert"],
+.cl-grid [role="alert"] {
+  color: #ffb2a4;
+}
+.cl-notice,
+.cl-buttons {
+  flex-wrap: wrap;
+}
+.cl-header .cl-buttons {
+  flex-wrap: nowrap;
+}
+@media (max-width: 760px) {
+  .cl-panel {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .cl-header,
+  .cl-tabs {
+    padding-inline: 12px;
+  }
+  .cl-header {
+    padding-block: 12px;
+  }
+  .cl-header h2 {
+    font-size: 18px;
+  }
+  .cl-tabs {
+    gap: 0 12px;
+  }
+  .cl-content {
+    padding: 12px;
+  }
+  .cl-grid {
+    grid-template-columns: 1fr;
+  }
+  .cl-header button {
+    padding: 7px;
+  }
+  .cl-tabs button {
+    font-size: 12px;
+    padding-block: 8px;
+  }
+}
+.cl-discord {
+  display: grid;
+  gap: 13px;
+  background: #112a40;
+  border: 1px solid #356180;
+  border-radius: 13px;
+  padding: clamp(14px, 2vw, 22px);
+  text-align: left;
+  color: #eef7ff;
+}
+.cl-discord label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cl-discord input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #47708c;
+  border-radius: 8px;
+  padding: 11px 12px;
+  background: #091425;
+  color: #eef7ff;
+  font:
+    400 15px/1.45 system-ui,
+    sans-serif;
+}
+.cl-discord .cl-primary {
+  font:
+    700 15px/1.35 system-ui,
+    sans-serif;
+  border-radius: 8px;
+  padding: 12px;
+  background: #79deff;
+  color: #09253b;
+  cursor: pointer;
+}
+.cl-discord .cl-primary:disabled {
+  opacity: 1;
+  color: #153b52;
+  background: #86b7cf;
+  cursor: default;
+}
+.cl-discord button:enabled:hover {
+  filter: brightness(1.09);
+}
+.cl-discord p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #c0d4e5;
+  margin: 0;
+}
+.cl-discord [role="alert"] {
+  color: #ffb2a4;
+}
+.cl-discord summary,
+.cl-files summary {
+  color: #93ddff;
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.cl-discord details p,
+.cl-files fieldset {
+  margin-top: 10px;
+}
+.cl-grid.cl-planned {
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+.cl-planned > section:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}

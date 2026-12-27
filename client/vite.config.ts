@@ -98,6 +98,8 @@ export default defineConfig({
     "process.env.HAILFREQ_TEST": JSON.stringify(process.env.HAILFREQ_TEST ?? "0"),
   },
   resolve: {
+    // Match Vitest: a previous tsc -b can leave stale JS beside edited TS.
+    extensions: [".ts", ".tsx", ".mts", ".mjs", ".js", ".jsx", ".json"],
     alias: {
       "@": resolve(__dirname, "src"),
       "@shared": resolve(__dirname, "src/shared"),

@@ -2,6 +2,8 @@ import type { MatrixClient, Room } from "matrix-js-sdk";
 import { ChannelType, type Channel, type TextChannel, type VoiceChannel } from "./channelTypes";
 
 export const CHANNEL_TYPE_EVENT = "org.hailfreq.channel.type";
+// Older clients route every "voice" row to the net. They must skip separate calls.
+export const INDEPENDENT_VOICE = "voice-room";
 
 /**
  * Read the `org.hailfreq.channel.type` state event from a room's currentState.
@@ -12,7 +14,7 @@ export function getChannelType(room: Room): ChannelType | null {
   if (!ev) return null;
   const value = ev.getContent().value;
   if (value === ChannelType.TEXT) return ChannelType.TEXT;
-  if (value === ChannelType.VOICE) return ChannelType.VOICE;
+  if (value === ChannelType.VOICE || value === INDEPENDENT_VOICE) return ChannelType.VOICE;
   return null;
 }
 
@@ -41,7 +43,7 @@ export async function getChannelsInNet(
 
       // Resolve the room from the local cache
       const room = client.getRoom(hierarchyRoom.room_id);
-      if (!room) continue;
+      if (!room || (room.getMyMembership && room.getMyMembership() !== "join")) continue;
 
       const channelType = getChannelType(room);
       if (!channelType) continue;
@@ -75,9 +77,14 @@ export async function getChannelsInNet(
  * Derive the via server from a Matrix room ID.
  * `!localpart:server.com` → `["server.com"]`
  */
-function viaFromRoomId(roomId: string): string[] {
+function viaFromRoomId(roomId: string, client: MatrixClient): string[] {
   const colonIdx = roomId.indexOf(":");
-  if (colonIdx <= 0) return [];
+  // Matrix v12 room IDs do not contain a homeserver suffix.
+  if (colonIdx <= 0) {
+    const domain = client.getDomain();
+    if (!domain) throw new Error("Missing server name");
+    return [domain];
+  }
   return [roomId.substring(colonIdx + 1)];
 }
 
@@ -85,6 +92,7 @@ function viaFromRoomId(roomId: string): string[] {
 function baseInitialState(
   channelType: ChannelType,
   topic?: string,
+  independent = false,
 ): Array<{ type: string; state_key: string; content: Record<string, unknown> }> {
   const events: Array<{ type: string; state_key: string; content: Record<string, unknown> }> = [
     {
@@ -95,7 +103,7 @@ function baseInitialState(
     {
       type: CHANNEL_TYPE_EVENT,
       state_key: "",
-      content: { value: channelType },
+      content: { value: independent ? INDEPENDENT_VOICE : channelType },
     },
   ];
 
@@ -123,12 +131,11 @@ async function linkRoomToNet(
   netId: string,
   newRoomId: string,
 ): Promise<void> {
-  console.debug(`[channels] linking room ${newRoomId} to net ${netId}`);
   try {
     await client.sendStateEvent(
       netId,
       "m.space.child" as any,
-      { via: viaFromRoomId(netId) },
+      { via: viaFromRoomId(netId, client) },
       newRoomId,
     );
   } catch (err) {
@@ -154,6 +161,7 @@ export async function createTextChannel(
 ): Promise<TextChannel> {
   const create = await client.createRoom({
     preset: "private_chat" as any,
+    power_level_content_override: {invite:50},
     name,
     initial_state: baseInitialState(ChannelType.TEXT, topic),
   });
@@ -180,11 +188,13 @@ export async function createVoiceChannel(
   client: MatrixClient,
   netId: string,
   name: string,
+  independent = false,
 ): Promise<VoiceChannel> {
   const create = await client.createRoom({
     preset: "private_chat" as any,
+    power_level_content_override: {invite:50},
     name,
-    initial_state: baseInitialState(ChannelType.VOICE),
+    initial_state: baseInitialState(ChannelType.VOICE, undefined, independent),
   });
 
   const newRoomId: string = create.room_id;

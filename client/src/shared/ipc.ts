@@ -11,6 +11,11 @@ export interface StoredCredentials {
   accessToken: string;
   deviceId: string;
   homeserverUrl: string;
+  /** Stored only inside the OS-protected credential envelope. Absent on legacy sessions. */
+  localDevice?: { key: string; fingerprint: string };
+  setupPending?: boolean;
+  /** Authoritative alongside userId if the settings cache couldn't be updated. */
+  lastLoginMethod?: "local" | "citizenid";
 }
 
 export type ScInstallSource =
@@ -44,10 +49,19 @@ export interface DesktopCaptureSource {
   kind: "screen" | "window";
 }
 
+export type StationRoute = "crew" | "orders";
+export type StationBindings = Partial<Record<StationRoute, string>>;
+export type StationKeyEvent = { id: string; direction: "lost" } |
+  { id: string; direction: "down" | "up"; route: StationRoute; time: number };
+
 // Source of truth for all IPC channels. Add new channels here.
 export interface IpcChannels {
+  "layout:discord": { args: [string]; result: string };
   "app:version": { args: []; result: string };
   "app:platform": { args: []; result: NodeJS.Platform };
+  "station:arm": { args: [{ id: string; bindings: StationBindings }]; result: StationBindings | null };
+  "station:disarm": { args: [string]; result: void };
+  "station:hud": { args: [import("./radioHud").HudCommand]; result: boolean };
   "settings:get": { args: []; result: Settings };
   "settings:setUi": { args: [Settings["ui"]]; result: Settings };
   "settings:setScInstallPath": { args: [{ path: string | undefined }]; result: void };

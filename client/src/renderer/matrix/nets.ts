@@ -81,6 +81,7 @@ export function listNets(client: MatrixClient): NetSummary[] {
 export async function createNet(
   client: MatrixClient,
   props: NetProperties,
+  options: { starter?: boolean; textCreated?: (id: string) => void } = {},
 ): Promise<string> {
   const initialState: any[] = [
     {
@@ -113,16 +114,19 @@ export async function createNet(
   }
   const create = await client.createRoom({
     preset: "private_chat" as any,
+    power_level_content_override: {invite:50},
     creation_content: { type: "m.space" },
     name: props.name,
+    ...(options.starter ? { room_alias_name: "hailfreq-general" } : {}),
     initial_state: initialState,
   });
   const spaceId = create.room_id;
 
   // Create the default child channels under the Space so the sidebar tree has
   // children to render/expand.
-  await createTextChannel(client, spaceId, "general", "General discussion");
-  await createVoiceChannel(client, spaceId, "voice");
+  const text = await createTextChannel(client, spaceId, "general", "General discussion");
+  options.textCreated?.(text.id);
+  await createVoiceChannel(client, spaceId, options.starter ? "General Voice" : "voice");
 
   return spaceId;
 }
@@ -200,6 +204,7 @@ export async function createShipNet(
   };
   const create = await client.createRoom({
     preset: "private_chat" as any,
+    power_level_content_override: {invite:50},
     name: props.name,
     initial_state: [
       {

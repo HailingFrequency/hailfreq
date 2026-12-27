@@ -1,0 +1,23 @@
+/* A self-contained radio beacon and instrument panel for clean checkouts. */
+body:has(#rpk:checked) {
+  --hull: radial-gradient(ellipse at 70% 0%, #384653, #151b22 55%, #0c1015);
+  --mark: radial-gradient(
+    circle,
+    #ffc27e 0 12%,
+    transparent 14% 28%,
+    #ff8a40 30% 35%,
+    transparent 37% 51%,
+    #e56536 53% 58%,
+    transparent 60%
+  );
+  --rail: linear-gradient(#e56536 2px, transparent 2px);
+  --bezel: radial-gradient(
+    circle,
+    #101419 48%,
+    #525862 49% 51%,
+    transparent 52%
+  );
+}
+.skin .local-name {
+  display: none;
+}

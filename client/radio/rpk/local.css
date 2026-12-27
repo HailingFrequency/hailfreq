@@ -1,0 +1,10 @@
+/* Optional local artwork. Only bundled when the full set is present. */
+body:has(#rpk:checked) {
+  --hull: url("./hull.webp");
+  --mark: url("./mark.webp");
+  --rail: url("./rail.webp");
+  --bezel: url("./bezel.webp");
+}
+.skin .default-name {
+  display: none;
+}

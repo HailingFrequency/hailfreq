@@ -1,5 +1,7 @@
 # Hailfreq Server Kit
 
+**Ship-radio alpha behind an existing Docker proxy:** use the separate [bridge kit](bridge/README.md) from `server/bridge`, not the legacy instructions below. The bridge kit builds the matching auth service and needs the full source bundle, not a lone Compose file.
+
 Self-host a privacy-first Matrix homeserver tuned for Hailfreq. Single-VPS, single-file Docker Compose deployment.
 
 ## Quick start

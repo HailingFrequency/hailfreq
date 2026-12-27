@@ -2,12 +2,12 @@
 
 ## Native (recommended)
 
-On a Windows machine with Node.js 20+:
+On a Windows machine with Node.js 22.12+:
 
 ```cmd
-git clone https://github.com/your-org/tactical-radio.git
-cd tactical-radio\client
-npm ci
+git clone https://github.com/HailingFrequency/hailfreq.git
+cd hailfreq\client
+npm ci --ignore-scripts
 npm run build
 npm run dist:windows
 ```

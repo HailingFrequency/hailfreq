@@ -1,0 +1,60 @@
+{
+	admin off
+	servers {
+		trusted_proxies static {$HAILFREQ_TRUSTED_PROXY:127.0.0.1/32}
+		trusted_proxies_strict
+	}
+	auto_https off
+	persist_config off
+	log {
+		level ERROR
+		exclude http.log.error http.log.access
+	}
+}
+
+:8080 {
+	header -Server
+	handle /.well-known/matrix/client {
+		header Content-Type application/json
+		header Access-Control-Allow-Origin *
+		respond `{"m.homeserver":{"base_url":"https://{$HAILFREQ_DOMAIN}"}}` 200
+	}
+	handle /invite {
+		header Cache-Control no-store
+		header Referrer-Policy no-referrer
+		header Content-Type "text/plain; charset=utf-8"
+		respond "Hailing Frequency | Copy the entire link, including the # and code, into Server URL in the desktop app. Do not share it publicly." 200
+	}
+	handle /_hailfreq/registration {
+		request_body {
+			max_size 1048576
+		}
+		reverse_proxy synapse:8008 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+		}
+	}
+	@matrix path /_matrix/client/* /_matrix/media/*
+	handle @matrix {
+		reverse_proxy synapse:8008 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+		}
+	}
+	@auth path /lk-auth/health /lk-auth/station /lk-auth/token /lk-auth/kick
+	handle @auth {
+		uri strip_prefix /lk-auth
+		reverse_proxy livekit-auth:8088 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+		}
+	}
+	@signal path /livekit/rtc /livekit/rtc/*
+	handle @signal {
+		uri strip_prefix /livekit
+		reverse_proxy livekit:7880
+	}
+	handle {
+		respond 404
+	}
+}

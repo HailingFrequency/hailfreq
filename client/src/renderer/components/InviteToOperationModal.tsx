@@ -1,244 +1,324 @@
 import { useEffect, useRef, useState } from "react";
 import type { MatrixClient } from "matrix-js-sdk";
 import { Button } from "./Button";
-import { searchUsers } from "../matrix/userSearch";
-import { inviteToOperation } from "../matrix/operations";
-import { filterInvitableMembers } from "./operationFormHelpers";
+import { Player, useInvitePeople } from "./InvitePeople";
+import { managedOrganizations } from "../matrix/fleetOrganizations";
+import {
+  crewReview,
+  crewStatus,
+  crewTarget,
+  sendCrewInvites,
+  stillCurrent,
+  type CrewReview,
+} from "../matrix/crewInvitations";
 
-interface InviteToOperationModalProps {
-  client: MatrixClient;
-  open: boolean;
-  operationId: string;
-  operationName: string;
-  /**
-   * Set of userIds already present in the operation's roster.
-   * These members will be shown grayed-out with "✓ Assigned" and cannot be
-   * selected. Defaults to an empty set if not provided.
-   */
-  alreadyInRoster?: ReadonlySet<string>;
-  onClose: () => void;
-  onInvited: (userIds: string[]) => void;
-}
-
-/**
- * Modal for inviting users to an operation.
- *
- * Member sourcing: uses the same Matrix homeserver user-directory search
- * as UserSearchDialog (via searchUsers from matrix/userSearch.ts), with a
- * 300ms debounce. Results are filtered and marked via filterInvitableMembers.
- *
- * Already-in-roster members appear grayed out with "✓ Assigned" and are
- * not clickable. Other users can be toggled into a local selection set
- * ("＋ Add" / "✓ Selected"). The Done button submits the selection via
- * inviteToOperation; partial failures are surfaced in the modal without
- * closing it.
- */
+const field =
+  "mt-1 block w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100";
+const actions =
+  "flex flex-wrap justify-end gap-2 border-t border-slate-800 pt-4";
 export function InviteToOperationModal({
   client,
-  open,
   operationId,
-  operationName,
-  alreadyInRoster = new Set(),
+  initialOrganization,
   onClose,
-  onInvited,
-}: InviteToOperationModalProps) {
+}: {
+  client: MatrixClient;
+  operationId: string;
+  initialOrganization?: string;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const groups = managedOrganizations(client);
+  const target = crewTarget(client, operationId);
+  const [source, setSource] = useState(
+    () => initialOrganization ?? (groups.length === 1 ? groups[0].roomId : ""),
+  );
+  const group = groups.find((g) => g.roomId === source);
   const [query, setQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<
-    { userId: string; displayName: string }[]
-  >([]);
-  const [searching, setSearching] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<string[]>([]);
+  const [plan, setPlan] = useState<CrewReview>();
+  const [receipt, setReceipt] =
+    useState<Awaited<ReturnType<typeof sendCrewInvites>>>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Reset local state when the modal is opened/closed
+  const [error, setError] = useState(false);
+  const {
+    people,
+    searching,
+    error: searchFailed,
+  } = useInvitePeople(client, plan ? "" : query, source, group);
+  const [names, setNames] = useState<Map<string, string>>(() => new Map());
   useEffect(() => {
-    if (!open) {
-      setQuery("");
-      setSearchResults([]);
-      setSelected(new Set());
-      setError(null);
-    }
-  }, [open]);
-
-  // Debounced search — mirrors the pattern in UserSearchDialog
-  useEffect(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-
-    if (!query.trim()) {
-      setSearchResults([]);
-      setSearching(false);
-      return;
-    }
-
-    timerRef.current = setTimeout(async () => {
-      setSearching(true);
-      setError(null);
-      try {
-        const found = await searchUsers(client, query.trim());
-        setSearchResults(found);
-      } catch {
-        setError("User search failed. Check your connection and try again.");
-        setSearchResults([]);
-      } finally {
-        setSearching(false);
-      }
-    }, 300);
-
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [client, query]);
-
-  if (!open) return null;
-
-  // Filter with empty query: homeserver search already filters by term; this pass marks already-invited members.
-  const filteredMembers = filterInvitableMembers(searchResults, "", alreadyInRoster);
-
-  function toggleSelection(userId: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(userId)) {
-        next.delete(userId);
-      } else {
-        next.add(userId);
-      }
-      return next;
-    });
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  const needle = query.trim();
+  function remember(id: string, name: string) {
+    setNames((old) => new Map(old).set(id, name));
   }
-
-  async function handleDone() {
-    const userIds = Array.from(selected);
-    if (userIds.length === 0) {
-      onClose();
-      return;
-    }
-
+  const preview = crewReview(client, operationId, source, selected);
+  const stale = plan && !stillCurrent(client, plan);
+  async function send() {
+    if (!plan || busy || stale) return;
     setBusy(true);
-    setError(null);
-
     try {
-      await inviteToOperation(client, operationId, userIds);
-      onInvited(userIds);
-      onClose();
-    } catch (err) {
-      // inviteToOperation throws an aggregate error listing failed user IDs.
-      // Surface it directly — it's already user-readable.
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Some invitations could not be sent. Please try again.",
-      );
+      setReceipt(await sendCrewInvites(client, plan));
+    } catch {
+      setError(true);
     } finally {
       setBusy(false);
     }
   }
-
-  function handleClose() {
-    if (!busy) onClose();
-  }
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
-      onClick={handleClose}
+    <dialog
+      aria-label="Invite crew"
+      ref={dialog}
+      className="max-h-[90vh] w-[94vw] max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-slate-700 bg-slate-950 p-5 text-sm text-slate-100 shadow-xl backdrop:bg-black/70"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onClose();
+      }}
     >
-      <div
-        className="w-[28rem] rounded-lg border border-slate-700 bg-slate-900 p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 className="mb-1 text-base font-semibold text-brand-400">
-          Invite to {operationName}
-        </h2>
-        <p className="mb-4 text-xs text-slate-500">
-          Search by display name or Matrix user ID. Already-assigned members are shown greyed out.
+      <header>
+        <p className="text-xs font-medium uppercase tracking-widest text-cyan-300">
+          {receipt
+            ? "Invitation results"
+            : plan
+              ? "Review invitations"
+              : "Invite crew"}
         </p>
-
-        <input
-          type="text"
-          autoFocus
-          placeholder="Search users…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          disabled={busy}
-          className="w-full rounded border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none disabled:opacity-60"
-        />
-
-        {/* Results list */}
-        <div className="mt-2 max-h-60 overflow-auto rounded border border-slate-800">
-          {searching && (
-            <p className="px-3 py-4 text-center text-xs text-slate-500">Searching…</p>
+        <h2 className="mt-1 break-all text-xl font-bold">
+          {!receipt && "Invite to "}
+          <bdi>{plan?.name ?? target?.name ?? "Operation unavailable"}</bdi>
+        </h2>
+        <p className="select-text break-all font-mono text-xs text-slate-400">
+          {operationId}
+        </p>
+      </header>
+      {receipt || error ? (
+        <>
+          {receipt && (
+            <div role="status" className="space-y-2">
+              <p className="font-semibold text-cyan-300">
+                {receipt.sent.length}{" "}
+                {receipt.sent.length === 1 ? "invitation" : "invitations"} sent.
+              </p>
+              {receipt.sent.map((id) => (
+                <p key={id} className="break-all">
+                  <Player
+                    person={{ userId: id, displayName: names.get(id) ?? id }}
+                  />
+                </p>
+              ))}
+              {receipt.failed.length > 0 && (
+                <p className="break-all text-amber-200">
+                  Not confirmed: {receipt.failed.join(", ")}. Check membership
+                  before retrying.
+                </p>
+              )}
+              <p className="text-slate-300">
+                Ask crew to accept in Operations. Joined players appear on Roll
+                call. Use Fleet setup to assign seats.
+              </p>
+            </div>
           )}
-
-          {!searching && query.trim() && filteredMembers.length === 0 && (
-            <p className="px-3 py-4 text-center text-xs text-slate-500">No users found.</p>
-          )}
-
-          {!searching && !query.trim() && (
-            <p className="px-3 py-4 text-center text-xs text-slate-500">
-              Type a name or Matrix ID to search.
+          {error && (
+            <p role="alert">
+              Some invitations may have been sent. Check membership before
+              retrying.
             </p>
           )}
-
-          {filteredMembers.map((member) => {
-            const isSelected = selected.has(member.userId);
-            const isAssigned = member.alreadyInvited;
-
-            return (
-              <div
-                key={member.userId}
-                className={`flex w-full items-center justify-between border-b border-slate-800 px-3 py-2 last:border-b-0 ${
-                  isAssigned ? "opacity-50 cursor-not-allowed" : "hover:bg-slate-800/60"
-                }`}
-              >
-                <div className="flex flex-col">
-                  <span className="text-sm text-slate-100">{member.displayName}</span>
-                  <span className="text-xs text-slate-500">{member.userId}</span>
-                </div>
-
-                {isAssigned ? (
-                  <span className="ml-3 shrink-0 text-xs text-emerald-400">✓ Assigned</span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => toggleSelection(member.userId)}
-                    className={`ml-3 shrink-0 rounded px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                      isSelected
-                        ? "bg-brand-500 text-slate-900"
-                        : "border border-slate-600 text-slate-300 hover:bg-slate-800"
-                    }`}
-                  >
-                    {isSelected ? "✓ Selected" : "＋ Add"}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {error && <p className="mt-2 text-xs text-rose-300">{error}</p>}
-
-        {selected.size > 0 && !error && (
-          <p className="mt-2 text-xs text-slate-400">
-            {selected.size} user{selected.size !== 1 ? "s" : ""} selected
+          <div className={actions}>
+            <Button onClick={onClose}>Done</Button>
+          </div>
+        </>
+      ) : plan ? (
+        <>
+          <p>
+            Send invitations to this operation only? This won’t assign new seats
+            or add anyone to an organization.
           </p>
-        )}
-
-        <div className="mt-4 flex justify-end gap-3">
-          <Button
-            type="button"
-            onClick={handleDone}
-            disabled={busy}
-          >
-            {busy ? "Inviting…" : selected.size > 0 ? `Invite ${selected.size}` : "Done"}
-          </Button>
-          <Button type="button" variant="ghost" onClick={handleClose} disabled={busy}>
-            Cancel
-          </Button>
-        </div>
-      </div>
-    </div>
+          <p className="text-amber-200">
+            Returning players may regain radio access. Check their old seats and
+            private rooms before sending.
+          </p>
+          <p className="break-all text-slate-300">
+            From:{" "}
+            {plan.organization
+              ? `${plan.sourceName} · ${plan.organization}`
+              : "People you know + server search"}
+          </p>
+          <ul className="max-h-60 overflow-y-auto rounded-lg bg-slate-900 p-3">
+            {plan.recipients.map((id) => (
+              <li key={id} className="break-all py-1">
+                <Player
+                  person={{ userId: id, displayName: names.get(id) ?? id }}
+                />
+              </li>
+            ))}
+          </ul>
+          {stale && !busy && (
+            <p role="alert" className="text-amber-200">
+              The operation or membership changed. Go back and check the list.
+            </p>
+          )}
+          <div className={actions}>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setPlan(undefined)}
+            >
+              Back to selection
+            </Button>
+            <Button disabled={busy || stale} onClick={send}>
+              {busy
+                ? "Sending…"
+                : `Send ${plan.recipients.length} ${plan.recipients.length === 1 ? "invitation" : "invitations"}`}
+            </Button>
+          </div>
+        </>
+      ) : !target ? (
+        <>
+          <p role="alert">
+            You need commander access and permission to invite people to a
+            planning or active operation.
+          </p>
+          <Button onClick={onClose}>Close</Button>
+        </>
+      ) : (
+        <>
+          <label className="block">
+            Choose members from
+            <select
+              className={field}
+              aria-label="Choose members from"
+              value={source}
+              onChange={(e) => {
+                setSource(e.target.value);
+                setSelected([]);
+                setNames(new Map());
+                setQuery("");
+              }}
+            >
+              {source && !group && (
+                <option value={source}>Group unavailable</option>
+              )}
+              {groups.map((g) => (
+                <option value={g.roomId} key={g.roomId}>
+                  {g.name} · {g.roomId}
+                </option>
+              ))}
+              <option value="">People you know + server search</option>
+            </select>
+          </label>
+          <p className="break-all text-xs text-slate-300">
+            {source
+              ? group
+                ? "Only members who joined this group are shown."
+                : "You no longer manage this group."
+              : "Showing people from your rooms. Type a name to search the server too."}
+          </p>
+          <input
+            aria-label="Find crew"
+            type="search"
+            className={field}
+            placeholder="Filter by name…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {searchFailed && people.length > 0 && (
+            <p role="status" className="text-xs text-amber-200">
+              Server search failed. Showing known players only.
+            </p>
+          )}
+          <div className="max-h-60 divide-y divide-slate-800 overflow-auto rounded-lg bg-slate-900">
+            {!people.length && (
+              <p className="p-4 text-slate-300">
+                {source
+                  ? needle
+                    ? "No matching members."
+                    : "No other joined members. Check pending invitations in Fleet organizations."
+                  : !needle
+                    ? "No contacts yet. Search by name."
+                    : searching
+                      ? "Searching…"
+                      : searchFailed
+                        ? "Search failed. Try again."
+                        : "No matches. Try another name or invite them to your organization first."}
+              </p>
+            )}
+            {people.map(({ userId, displayName }) => {
+              const status = crewStatus(target.room, userId),
+                chosen = selected.includes(userId);
+              return (
+                <div
+                  key={userId}
+                  className="flex items-center justify-between gap-2 p-3"
+                >
+                  {(!status || chosen) && (
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 shrink-0 accent-cyan-300"
+                      aria-label={`Select ${userId}`}
+                      checked={chosen}
+                      onChange={() => {
+                        remember(userId, displayName);
+                        setSelected(
+                          chosen
+                            ? selected.filter((id) => id !== userId)
+                            : [...selected, userId],
+                        );
+                      }}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <Player person={{ userId, displayName }} />
+                    {status && (
+                      <span className="text-xs text-cyan-300">{status}</span>
+                    )}
+                  </div>
+                  {!status && !selected.length && (
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-md bg-cyan-300 px-3 py-2 font-semibold text-slate-950 hover:bg-cyan-200"
+                      aria-label={`Invite ${userId} to ${target.name}`}
+                      onClick={() => {
+                        const one = crewReview(client, operationId, source, [
+                          userId,
+                        ]);
+                        if (one) {
+                          remember(userId, displayName);
+                          setPlan(one);
+                        }
+                      }}
+                    >
+                      Invite
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-xs text-slate-300">
+            {selected.length
+              ? `${selected.length} selected. ${preview ? "Switching lists clears the selection." : "Membership changed. Clear the selection and choose again."}`
+              : "Invite one player or check several names. You’ll review before sending."}
+          </p>
+          <div className={actions}>
+            {selected.length > 0 && (
+              <Button variant="ghost" onClick={() => setSelected([])}>
+                Clear
+              </Button>
+            )}
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button disabled={!preview} onClick={() => setPlan(preview)}>
+              Review invitations
+            </Button>
+          </div>
+        </>
+      )}
+    </dialog>
   );
 }

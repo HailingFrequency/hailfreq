@@ -2,95 +2,149 @@ import { useState } from "react";
 import type { MatrixClient } from "matrix-js-sdk";
 import { Button } from "./Button";
 import { Input } from "./Input";
-import { createTextChannel } from "../matrix/channels";
-
-interface CreateChannelDialogProps {
-  client: MatrixClient;
-  netId: string;
-  netName: string;
-  onClose: () => void;
-  onCreated: (channelId: string) => void;
-}
-
-/**
- * Modal dialog for creating a text channel within an existing net.
- *
- * Mirrors the styling of CreateNetDialog: a fixed full-screen scrim with a
- * centered card form. On submit it calls createTextChannel and reports the new
- * channel id back to the caller via onCreated.
- */
+import { createTextChannel, createVoiceChannel } from "../matrix/channels";
+import { canAddChannel, prepareVoice } from "../matrix/loungeSetup";
+import { LoungeDialog } from "./LoungeDialog";
+import type { HierarchyNode } from "../matrix/hierarchyTypes";
+export type ChannelKind = "text" | "voice";
 export function CreateChannelDialog({
   client,
-  netId,
-  netName,
-  onClose,
+  net,
+  initial,
   onCreated,
-}: CreateChannelDialogProps) {
+  onClose,
+}: {
+  client: MatrixClient;
+  net: HierarchyNode;
+  initial: ChannelKind;
+  onCreated: (id: string, kind: ChannelKind) => void;
+  onClose: () => void;
+}) {
+  const [kind, setKind] = useState(initial);
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSubmit(e: React.FormEvent) {
+  const [error, setError] = useState("");
+  const [voiceId, remember] = useState("");
+  const voice = kind === "voice";
+  const locked = busy || !!voiceId;
+  const duplicate = net.children.some(
+    (c) =>
+      c.type === kind &&
+      c.name.trim().toLowerCase() === name.trim().toLowerCase(),
+  );
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
+    if (busy || !name.trim() || (!voiceId && duplicate)) return;
+    if (!canAddChannel(client, net.id)) {
+      setError("Only a net manager can add a channel here.");
+      return;
+    }
     setBusy(true);
+    setError("");
+    let id = voiceId;
     try {
-      const trimmedTopic = topic.trim();
-      const channel = await createTextChannel(
-        client,
-        netId,
-        name.trim(),
-        trimmedTopic.length > 0 ? trimmedTopic : undefined,
-      );
-      onCreated(channel.id);
+      if (!id) {
+        const room = voice
+          ? await createVoiceChannel(client, net.id, name.trim(), true)
+          : await createTextChannel(
+              client,
+              net.id,
+              name.trim(),
+              topic.trim() || undefined,
+            );
+        id = room.id;
+      }
+      if (voice) {
+        remember(id);
+        await prepareVoice(client, id);
+      }
+      onCreated(id, kind);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create channel");
+      setError(
+        id
+          ? "Channel created. Retry voice setup to finish without creating another room."
+          : (err as { roomId?: string })?.roomId
+            ? "Room created but not linked. Ask a net manager for help before trying again."
+            : "Could not confirm channel creation. Check the list before retrying.",
+      );
     } finally {
       setBusy(false);
     }
   }
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <form
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-        className="w-96 rounded-lg border border-slate-800 bg-slate-900 p-6"
-      >
-        <h2 className="text-lg font-semibold text-brand-400">Add a text channel</h2>
-        <p className="mt-1 text-xs text-slate-500">
-          A new encrypted text channel in <span className="text-slate-300">{netName}</span>.
+    <LoungeDialog title="Add a channel" busy={busy} close={onClose}>
+      <form onSubmit={submit} className="lg-stack">
+        <p>
+          In <strong>{net.name}</strong> · Invite-only
         </p>
-
-        <div className="mt-4 flex flex-col gap-3">
-          <Input
-            label="Channel name"
-            placeholder="announcements, planning, roster…"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-            required
-          />
+        <div className="lg-choice" role="group" aria-label="Channel type">
+          {(["text", "voice"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              disabled={locked}
+              aria-pressed={kind === k}
+              onClick={() => {
+                setKind(k);
+                setError("");
+              }}
+            >
+              {k === "text" ? "Text" : "Voice"}
+            </button>
+          ))}
+        </div>
+        <p>
+          {voice
+            ? "A separate call with its own audience. Creating this room won't connect you. Choose Talk or Listen beside it when you're ready."
+            : "A place to write messages. Invite people to the room before they can read or reply."}
+        </p>
+        <Input
+          data-initial=""
+          label="Channel name"
+          placeholder={voice ? "Briefing room" : "announcements"}
+          required
+          maxLength={80}
+          value={name}
+          disabled={locked}
+          onChange={(e) => setName(e.target.value)}
+        />
+        {!voice && (
           <Input
             label="Topic (optional)"
-            placeholder="What's this channel for?"
             value={topic}
+            disabled={busy}
             onChange={(e) => setTopic(e.target.value)}
           />
-          {error && <p className="text-xs text-rose-400">{error}</p>}
-        </div>
-
-        <div className="mt-6 flex gap-3">
-          <Button type="submit" disabled={!name.trim() || busy}>
-            {busy ? "Creating…" : "Create Channel"}
+        )}
+        {duplicate && !voiceId && (
+          <p role="alert">That name is already in use here.</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="lg-actions">
+          <Button
+            type="submit"
+            disabled={busy || !name.trim() || (!voiceId && duplicate)}
+          >
+            {busy
+              ? "Creating…"
+              : voiceId
+                ? "Retry voice setup"
+                : voice
+                  ? "Create voice channel"
+                  : "Create text channel"}
           </Button>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={onClose}
+          >
             Cancel
           </Button>
         </div>
       </form>
-    </div>
+    </LoungeDialog>
   );
 }
