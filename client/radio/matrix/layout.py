@@ -604,5 +604,54 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["categories"][0]["rules"], {})
 
 
+class BoundaryProperties(unittest.TestCase):
+    """Seeded synthetic inputs, no server, user accounts or network required."""
+
+    def test_queue_limits_count_utf16_and_refuse_controls(self):
+        from random import Random
+
+        from hail_registration import queue_text
+
+        rng = Random(7401)
+        for limit in (64, 300):
+            for _ in range(128):
+                # Mix one- and two-unit characters on both sides of the UI limit.
+                pairs = rng.randrange(limit // 2 + 1)
+                singles = max(0, limit - 2 * pairs + rng.randint(-3, 3))
+                line = "🚀" * pairs + "a" * singles
+                self.assertEqual(queue_text(line, limit), 2 * pairs + singles <= limit)
+                bad = rng.choice(("\n", "\x00", "\u200b", "\ud800"))
+                self.assertFalse(queue_text(line[: limit // 3] + bad, limit))
+
+    def test_role_permutations_cannot_elevate_or_override_a_member_deny(self):
+        from random import Random
+
+        import hail_layout as acl
+
+        rng = Random(7402)
+        roles = [
+            {"id": key, "name": key, "permissions": []}
+            for key in ("red", "blue", "Guest", "Recruit", "Member")
+        ]
+        ids = {role["id"] for role in roles}
+        for _ in range(256):
+            rng.shuffle(roles)
+            right = rng.choice(sorted(acl.ELEVATED))
+            rules = {
+                role["id"]: {right: True, "connect": rng.choice((True, False))}
+                for role in roles
+            }
+            rules[acl.EVERYONE] = {right: True, "connect": False}
+            member = acl.resolve(OWNER, roles, ids, MEMBER, rules)["rights"]
+            self.assertFalse(member[right])
+            self.assertEqual(
+                member["connect"], rules["red"]["connect"] or rules["blue"]["connect"]
+            )
+            rules[MEMBER] = {"connect": False}
+            self.assertFalse(
+                acl.resolve(OWNER, roles, ids, MEMBER, rules)["rights"]["connect"]
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
