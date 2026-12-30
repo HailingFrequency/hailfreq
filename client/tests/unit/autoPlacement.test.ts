@@ -46,8 +46,10 @@ function makeStateEvent(opts: {
   };
 }
 
+const commander = "@lead:s.com";
 function makeRosterStateEvent(operationId: string, entries: RosterEntry[]) {
   return {
+    getSender: () => commander,
     getContent: () => ({ entries }),
     getType: () => ROSTER_EVENT,
   };
@@ -59,35 +61,51 @@ function makeOpStateEvent(
 ) {
   return {
     getContent: () => content,
+    getSender: () => commander,
     getType: () => OPERATION_EVENT,
   };
 }
 
-// Build a fake MatrixClient sufficient for placeUserInOperation tests.
-// `roomMap` keys are room IDs; value is the fake room object (or null if absent).
+type RoomFixture = {
+  membership?: string;
+  rosterEntries?: RosterEntry[];
+  organizationId?: string;
+  member?: object | null;
+  create?: object | null;
+  channel?: string | null;
+};
+
 function makeClient(opts: {
-  rooms?: Map<
-    string,
-    {
-      membership?: string;
-      rosterEntries?: RosterEntry[];
-    }
-  >;
+  rooms?: Map<string, RoomFixture>;
   joinRoom?: ReturnType<typeof vi.fn>;
 }) {
-  const rooms = opts.rooms ?? new Map();
-
+  const rooms = opts.rooms;
+  const me = "@alice:s.com";
   return {
+    getUserId: () => me,
     getRoom: vi.fn((id: string) => {
-      const room = rooms.get(id);
+      const room = rooms?.get(id);
       if (!room) return null;
       const entries = room.rosterEntries ?? [];
+      const membership = room.rosterEntries ? "join" : room.membership;
+      const event = (content: object | null) => content && ({
+        event: { content }, getContent: () => content, getSender: () => commander,
+      });
       return {
         roomId: id,
-        getMyMembership: () => room.membership ?? "leave",
+        isSpaceRoom: () => !!room.rosterEntries,
+        getMyMembership: () => membership,
         currentState: {
           getStateEvents: (evType: string, stateKey: string) => {
+            if (evType === "m.room.member" && stateKey === me)
+              return event(room.member === undefined ? { membership } : room.member);
             if (stateKey !== "") return null;
+            if (evType === "m.room.create")
+              return event(room.create === undefined ? { room_version: "11" } : room.create);
+            if (evType === "org.hailfreq.channel.type")
+              return room.channel === null ? null : event({ value: room.channel ?? "voice" });
+            if (evType === OPERATION_EVENT && room.rosterEntries)
+              return makeOpStateEvent(id, { state: "active", commanderId: commander, organizationId: room.organizationId });
             if (evType === ROSTER_EVENT) {
               return makeRosterStateEvent(id, entries);
             }
@@ -172,6 +190,52 @@ describe("channelsForUser", () => {
 // ---------------------------------------------------------------------------
 
 describe("placeUserInOperation", () => {
+  it.each([
+    ["unresolved room", null],
+    ["unknown membership", {}],
+    ["missing invite event", { membership: "invite", member: null }],
+    ["conflicting membership", { membership: "leave", member: { membership: "invite" } }],
+    ["missing creation", { membership: "invite", create: null }],
+    ["direct room with stripped invite flag", { membership: "invite", create: { type: "org.hailfreq.direct", room_version: "12" } }],
+    ["direct invite with a voice marker", { membership: "invite", member: { membership: "invite", is_direct: true } }],
+    ["unmarked invite", { membership: "invite", channel: null }],
+    ["separate call", { membership: "invite", channel: "voice-room" }],
+    ["text channel", { membership: "leave", channel: "text" }],
+    ["banned", { membership: "ban" }],
+  ] as const)("does not autojoin: %s", async (_, target) => {
+    const me = "@alice:s.com", op = "!op1:server.com", id = "!ch1:s.com";
+    const rooms = new Map<string, RoomFixture>();
+    rooms.set(op, { rosterEntries: [makeEntry(me, id, "assigned")] });
+    if (target) rooms.set(id, target);
+    const client = makeClient({ rooms });
+    expect(await placeUserInOperation(client as any, op, me)).toEqual({ joined: [], failed: [id] });
+    expect(client.joinRoom).not.toHaveBeenCalled();
+  });
+  it("does not autojoin a dedicated operation even when a circuit has legacy voice state", async () => {
+    const me = "@alice:s.com", op = "!op1:server.com", id = "!ch1:s.com";
+    const client = makeClient({ rooms: new Map([
+      [op, { rosterEntries: [makeEntry(me, id, "assigned")], organizationId: "!org:s.com" }],
+      [id, { membership: "invite" }],
+    ]) });
+    await placeUserInOperation(client as any, op, me);
+    expect(client.joinRoom).not.toHaveBeenCalled();
+  });
+  it("never accepts a private message request as an assigned circuit", async () => {
+    const me = "@alice:s.com";
+    const client = makeClient({ rooms: new Map([
+      ["!op1:server.com", { rosterEntries: [makeEntry(me, "!private:s.com", "assigned")] }],
+    ]) });
+    const lookup = client.getRoom.getMockImplementation()!;
+    client.getRoom.mockImplementation((id: string) => id !== "!private:s.com" ? lookup(id) : {
+      roomId: id,
+      getMyMembership: () => "invite",
+      currentState: { getStateEvents: (type: string, key: string) =>
+        type === "m.room.member" && key === me ? { getContent: () => ({ membership: "invite", is_direct: true }) } : null },
+    } as any);
+    const result = await placeUserInOperation(client as any, "!op1:server.com", me);
+    expect(client.joinRoom).not.toHaveBeenCalled();
+    expect(result.joined).toEqual([]);
+  });
   afterEach(() => {
     vi.restoreAllMocks();
   });

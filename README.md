@@ -6,7 +6,13 @@ Say you're on a mining run in Star Citizen. You're talking your crew through a t
 
 We call each radio channel a *net*. If your group just wants a place to hang out, one net is enough. You don't need to play Star Citizen to use Hailfreq.
 
-[Join a server](#join-a-server) · [Host your own](#self-hosting) · [What we're building](#what-were-building)
+[First radio check](docs/GETTING_STARTED.md) · [Host a server](#self-hosting) · [What we're building](#what-were-building) · [All guides](docs/README.md)
+
+## Testing the next desktop build
+
+**v0.4.0-alpha.3 is a release candidate, not the download below.** If you have a test build, start with the [first call checklist](docs/ALPHA.md). In the Lounge, choose **Talk** to join a group call. You start muted. Everyone with listening permission in that call can hear you when you transmit. Choose **Listen** on another room to hear it without sending your mic there.
+
+**Organizing a community?** On a compatible server, [preview what new members can find](docs/community/README.md#welcome-members-without-a-five-room-limit), then list the channels you want them to see. One community invitation lets them browse eligible channels and choose which to join. Imported rooms stay unlisted until you review them.
 
 ## Downloads
 
@@ -17,23 +23,20 @@ We release the desktop app and server kit separately. Both are available for tes
 | Join a community | [Desktop client v0.3.0](https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0) for Windows or Linux |
 | Run a server | [Server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1) (`hailfreq-server-kit.tar.gz`) |
 
-The desktop download uses the original net panel. The [Lounge and ship radio](#what-were-building) are in development. See the [changelog](CHANGELOG.md) for details.
+**Hosting?** The archive omits a required `Caddyfile`. [Create and validate it](server/docs/deployment.md#supply-the-missing-caddyfile) before starting the server.
+
+The desktop download uses the original net panel. The [Lounge and ship radio](#what-were-building) are in development. See [unreleased changes](CHANGELOG.md#unreleased) for what you can try from source.
 
 ## Join a server
 
-1. Ask your community for its server domain and sign-in method. If you'd like to help test Hailfreq, [request access](https://github.com/HailingFrequency/hailfreq/issues/new?template=access-request.yml). We share test server details privately.
-2. Get the desktop client from [Downloads](#downloads). The builds are unsigned. Verify the source before running them.
-   - **Windows:** Open `Hailfreq-0.3.0-x64.exe`. Windows SmartScreen may display a warning.
-   - **Linux:** Download `Hailfreq-0.3.0-x86_64.AppImage` and run these commands in the download folder:
+1. Ask your organizer for the server domain, sign-in method and name of your net. If you'd like to help test Hailfreq, [request access](https://github.com/HailingFrequency/hailfreq/issues/new?template=access-request.yml). That form is public. Keep private details out of it.
+2. Install the [desktop app](#downloads). The builds are unsigned. The [first radio check guide](docs/GETTING_STARTED.md) explains how to verify the file on Windows or Linux.
+3. Enter the domain, sign in with a local account or CitizenID, and save your **Recovery Key** somewhere private. Each server has its own key.
+4. Check your audio, choose **Hold** and set a key for your net. Click **Monitor**, then hold the key while you speak. Release it and listen for a reply.
 
-   ```bash
-   chmod +x Hailfreq-*-x86_64.AppImage
-   ./Hailfreq-*-x86_64.AppImage
-   ```
+![Desktop radio panel with the Scouts and Mining crew nets monitored and Haulers available to join.](docs/images/desktop-nets-v0.3.0.png)
 
-3. Open Hailfreq, enter the server domain and sign in with a local account or CitizenID, depending on the server.
-4. Save your **Recovery Key** somewhere safe. You'll need it to restore encrypted history on a new device. Each server has its own key.
-5. Choose your microphone and speakers in the audio setup wizard. Select **Monitor** on a net you belong to, then try a short radio check with someone in your group.
+*Desktop v0.3.0 controls with example data. Here F9 talks to the mining crew while you listen for the scouts on a higher priority net.*
 
 ## Using the desktop app
 
@@ -85,29 +88,11 @@ Hailfreq encrypts voice on your device with SFrame before LiveKit relays it. In 
 
 ## Self-hosting
 
-You'll need a server with a public IPv4 address, a domain and Docker Compose v2 or `podman-compose`. Allow about 30 minutes for a first installation. The [server kit](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1) includes Synapse for Matrix, LiveKit for media, coturn for network relay, Caddy for HTTPS and `livekit-auth` to check room membership before issuing voice tokens.
+For a new community, start with the [server kit guide](server/README.md). You'll need a domain and a Linux host with a public IPv4 address. The guide uses Docker Compose v2 and covers [rootless Podman](server/docs/pasta-networking.md) separately.
 
-Use the full `hailfreq-server-kit.tar.gz` archive for this version. The Compose file alone doesn't include everything you need. Replace the example domain, hostname and email below with your own values.
+The kit runs Synapse for Matrix and LiveKit for audio. Caddy handles HTTPS, coturn relays traffic when a direct connection isn't possible, and `livekit-auth` checks room membership before issuing voice tokens.
 
-```bash
-mkdir -p ~/hailfreq && cd ~/hailfreq
-
-# 1. Download + extract the server kit
-curl -L https://github.com/HailingFrequency/hailfreq/releases/download/kit-v0.3.1/hailfreq-server-kit.tar.gz | tar xz --strip-components=1
-
-# 2. Point DNS A records for your domain + server hostname at the VPS, then:
-cat > .env <<EOF
-HAILFREQ_DOMAIN=your-domain.com
-HAILFREQ_SERVER_HOSTNAME=server.your-domain.com
-HAILFREQ_ADMIN_EMAIL=admin@your-domain.com
-HAILFREQ_PUBLIC_IP=$(curl -s ifconfig.me)
-EOF
-
-# 3. Bring it up (secrets auto-generate on first start)
-docker compose up -d          # or: podman-compose up -d
-```
-
-Next, [create the first admin account](server/README.md#create-the-first-admin-user). The [server guide](server/README.md#operator-docs) links to the DNS, deployment and backup instructions.
+If you're testing the development client behind an existing proxy, follow the separate [development server guide](server/bridge/README.md). Installing the release kit alone won't give you ship radio.
 
 ## Known limitations
 
@@ -118,11 +103,11 @@ Next, [create the first admin account](server/README.md#create-the-first-admin-u
 
 ## Feedback and contributions
 
-We'd like to hear how your group uses voice chat. Which conversations do you need to hear at the same time? Which ones get in the way? [Tell us in an issue](../../issues).
+We'd like to hear how your group uses voice chat. Which conversations do you need to hear at the same time? Which ones get in the way? [Tell us how you use it](https://github.com/HailingFrequency/hailfreq/issues/new?template=feedback.yml).
 
-For bugs, include your operating system, Hailfreq version and the steps you took. Please keep private server details and recovery keys out of reports. For security issues, follow the [private reporting instructions](SECURITY.md).
+For [bug reports](https://github.com/HailingFrequency/hailfreq/issues/new?template=bug.yml), include your operating system, Hailfreq version and the steps you took. Please keep private server details and recovery keys out of reports. For security issues, follow the [private reporting instructions](SECURITY.md).
 
-We welcome bug fixes, documentation and ideas from people who run or use community servers. The [contributing guide](CONTRIBUTING.md) explains how to set up a development environment. You can also read the [design specs](docs/superpowers/specs/) and [implementation plans](docs/superpowers/plans/) behind the project.
+We welcome bug fixes, documentation and ideas from people who run or use community servers. The [contributing guide](CONTRIBUTING.md) explains how to set up a development environment. The [design archive](docs/superpowers/README.md) explains earlier decisions.
 
 ## License
 

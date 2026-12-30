@@ -1,3 +1,5 @@
+import type { Processing } from "../voice/voicePrefs";
+
 /** Base mic capture constraints, shared by the wizard, settings, and VoiceEngine. */
 export const BASE_MIC_AUDIO = {
   echoCancellation: true,
@@ -11,9 +13,12 @@ export const BASE_MIC_AUDIO = {
  * Build getUserMedia constraints for the mic, optionally pinned to a device.
  * Empty/undefined deviceId → system default.
  */
-export function micConstraints(deviceId?: string): MediaStreamConstraints {
-  if (deviceId) {
-    return { audio: { ...BASE_MIC_AUDIO, deviceId: { exact: deviceId } } };
-  }
-  return { audio: { ...BASE_MIC_AUDIO } };
+export function micConstraints(deviceId?: string, settings?: Processing): MediaStreamConstraints {
+  return { audio: {
+    ...BASE_MIC_AUDIO,
+    noiseSuppression: settings?.suppression !== "off",
+    echoCancellation: settings?.echoCancellation ?? BASE_MIC_AUDIO.echoCancellation,
+    autoGainControl: settings?.autoGainControl ?? BASE_MIC_AUDIO.autoGainControl,
+    ...(deviceId && { deviceId: { exact: deviceId } }),
+  } };
 }

@@ -1,4 +1,6 @@
-# Hailing Frequency · optional Wi-Fi link
+# Android Wi-Fi link for the radio test bench
+
+This experimental helper connects a phone to the [Linux pilot station](../README.md#pixel-over-home-wi-fi-experimental-opt-in). It isn't a mobile Hailfreq client. For a wired test, follow the [USB instructions](../README.md#pixel-9-pro-xl-over-usb-experimental) instead.
 
 From `client/`, with the desktop's RFC 1918 IPv4 and its **public self-signed server PEM** (matching IP SAN):
 

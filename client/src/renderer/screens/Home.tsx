@@ -1,21 +1,37 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CommunityLayout } from "../components/CommunityLayout";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { watchNewJoinVoice } from "../voice/newJoinVoice";
+import {
+  CommunityLayout,
+  type LayoutStart,
+} from "../components/CommunityLayout";
+import { ChannelBrowser } from "../components/ChannelBrowser";
+import { useAppearance } from "../components/useAppearance";
+import { ServerSettings } from "../components/ServerSettings";
 import { orderedNodes } from "../matrix/layoutApply";
-import { registration } from "../matrix/registration";
-import type { LayoutState } from "../matrix/layoutTypes";
+import { watchLayout, type ChannelRefresh } from "../matrix/layoutRefresh";
+import { mergeLoungeLayout } from "../matrix/roleSidebar";
+import type { LoungeLayout } from "../matrix/layoutTypes";
+import { createPortal } from "react-dom";
+import { DirectInbox, MessagesButton } from "../components/DirectInbox";
 import { ServerMembers } from "../components/ServerMembers";
-import { CommunityRoles } from "../components/CommunityRoles";
+import { CommunityRoles, type RolePage } from "../components/CommunityRoles";
 import { MyInvitations } from "../components/InviteLinks";
 import type { Received } from "../matrix/inviteLinks";
 import { RegistrationQueue } from "../components/RegistrationQueue";
-import type { MatrixClient, Room } from "matrix-js-sdk";
+import { RoomEvent, type MatrixClient, type Room } from "matrix-js-sdk";
 import type {
   BridgeConfig,
   FocusedAppPttSettings,
   ServerEntry,
 } from "@shared/types";
 import type { BridgeRunnerStatus } from "../bridge/types";
-import { FrequencyBrand, OperationsNav } from "../components/OperationsNav";
+import { useLoungePanes } from "../components/LoungePanes";
+import { SettingsMenu, type PersonalOptions } from "./SettingsMenu";
+import {
+  FrequencyBrand,
+  OperationsNav,
+  OpsIcon,
+} from "../components/OperationsNav";
 import { StationPanel } from "../components/StationPanel";
 import { Hangar } from "../components/Hangar";
 import { FleetOrganizations } from "../components/FleetOrganizations";
@@ -31,6 +47,7 @@ import { CreateNetDialog } from "../components/CreateNetDialog";
 import type { SidebarMode } from "../components/ModeTabBar";
 import {
   CommunityNav,
+  pendingChannelGuide,
   CommunityConsole,
   CommunityContext,
   Initial,
@@ -41,6 +58,7 @@ import {
   currentEvent,
   preference,
   roomRoutes,
+  routeLabel,
 } from "../components/communityModel";
 import { useCommunityRadio } from "../voice/useCommunityRadio";
 import { LoungeDialog } from "../components/LoungeDialog";
@@ -90,6 +108,8 @@ const MAX_CREW_TOASTS = 3;
 const AUTO_DISMISS_INTERVAL_MS = 1000;
 
 interface HomeProps {
+  personalOptions: PersonalOptions;
+  messagesSlot: HTMLDivElement | null;
   invitation?: Received;
   clearInvite?: () => void;
   client: MatrixClient;
@@ -146,6 +166,8 @@ interface HomeProps {
 }
 
 export function Home({
+  personalOptions,
+  messagesSlot,
   invitation,
   clearInvite,
   client,
@@ -174,21 +196,29 @@ export function Home({
   } | null>(null);
   const [refreshId, refreshTree] = useState(0);
   const [drawer, setDrawer] = useState(false);
-  const [members, setMembers] = useState(false);
+  const [membersRoom, setMembersRoom] = useState<string | null>(null);
+  const [inbox, setInbox] = useState<{ peer?: string }>();
+  function messages(peer?: string) {
+    setDrawer(false);
+    setMembersRoom(null);
+    setServerMembers(false);
+    setInbox({ peer });
+  }
   const [advanced, setAdvanced] = useState(false);
   const themeKey = preference(serverEntry.id, client.getSafeUserId());
-  const [skin, setSkin] = useState(() => {
-    try {
-      return localStorage.getItem(themeKey) === "rpk" ? "rpk" : "default";
-    } catch {
-      return "default";
-    }
-  });
-  const [themeWarning, warnTheme] = useState(false);
   const lastText = useRef<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [adminCaps, setAdminCaps] = useState<AdminCapabilities | null>(null);
-  const [showAdmin, setShowAdmin] = useState(false);
+  const [showAdmin, setShowAdmin] = useState<false | "roster" | "bridges">(
+    false,
+  );
+  const [personal, setPersonal] = useState(false);
+  const [voiceFirst, setVoiceFirst] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const hasInvite =
+    !!invitation &&
+    invitation.url === new URL(client.getHomeserverUrl()).origin;
+  const serverName = serverEntry.label || client.getDomain() || "Community";
 
   // ── Text/voice channel + operations-mode UI state ──────────────────────────
   // Session-only (mirrors how the existing "selected net" UI state is held as
@@ -217,12 +247,21 @@ export function Home({
   const [operations, setOperations] = useState<Operation[]>([]);
   // Lounge hierarchy (nets → channels) and operation hierarchy trees.
   const [rawNodes, setLoungeNodes] = useState<HierarchyNode[]>([]);
-  const [layoutOpen, setLayoutOpen] = useState<false | "channels" | "discord">(false);
-  const [layout, setLayout] = useState<LayoutState>();
+  const [layoutOpen, setLayoutOpen] = useState<false | LayoutStart>(false);
+  const [browsing, browse] = useState(false);
+  const [layout, setLayout] = useState<LoungeLayout>();
+  const [channelRefresh, setChannelRefresh] = useState<ChannelRefresh>("refreshing");
   const currentLayout =
     layout?.actor === client.getSafeUserId() ? layout : undefined;
   const loungeNodes = useMemo(
-    () => orderedNodes(rawNodes, currentLayout?.categories ?? []),
+    () => {
+      const withheld = new Set(currentLayout?.withheld);
+      return orderedNodes(
+        rawNodes.filter(n => !withheld.has(n.id)),
+        currentLayout?.categories ?? [],
+        currentLayout?.channelAccess?.archived,
+      );
+    },
     [rawNodes, currentLayout],
   );
   const [opNodes, setOpNodes] = useState<HierarchyNode[]>([]);
@@ -238,7 +277,7 @@ export function Home({
   const [isTransmitting, setIsTransmitting] = useState(false);
   const rooms = useMemo(() => roomRoutes(loungeNodes), [loungeNodes]);
   const [serverMembers, setServerMembers] = useState(false);
-  const [rolesOpen, setRolesOpen] = useState(false);
+  const [rolesOpen, setRolesOpen] = useState<boolean | RolePage>(false);
   const [linksOpen, setLinksOpen] = useState(false);
   const [requestsOpen, setRequestsOpen] = useState(false);
   const registrationServer = useMemo(
@@ -248,47 +287,25 @@ export function Home({
     }),
     [client],
   );
+  const appearance = useAppearance(themeKey, client.getSafeUserId(), registrationServer,
+    currentLayout, () => refreshTree(v => v + 1));
+  const { skin, profile } = appearance;
   useEffect(() => setRequestsOpen(false), [client]);
-  useEffect(() => {
-    const ctl = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    let supported = false;
-    async function refreshLayout() {
-      try {
-        if (!supported) {
-          const policy = await registration(
-            { url: registrationServer.url },
-            { action: "info" },
-            ctl.signal,
-          );
-          if (!policy.layouts) return;
-          supported = true;
-        }
-        const next = await registration(
-          registrationServer,
-          { action: "layoutState" },
-          ctl.signal,
-        );
-        if (!ctl.signal.aborted && next.actor === client.getSafeUserId())
-          setLayout((previous) =>
-            previous?.actor === next.actor && previous.revision > next.revision
-              ? previous
-              : next,
-          );
-      } catch {
-        /* Matrix membership and Synapse remain authoritative during outages. */
-      } finally {
-        if (!ctl.signal.aborted && supported)
-          timer = setTimeout(refreshLayout, 45000);
-      }
-    }
-    void refreshLayout();
-    return () => {
-      ctl.abort();
-      clearTimeout(timer);
-    };
-  }, [client, registrationServer, refreshId, rolesOpen]);
+  useEffect(
+    () =>
+      watchLayout(client, registrationServer, (next) =>
+        setLayout((previous) => mergeLoungeLayout(previous, next)),
+        () => setLayout(previous => previous?.listings ? { ...previous, listings: undefined } : previous),
+        setChannelRefresh,
+      ),
+    [client, registrationServer, refreshId, rolesOpen],
+  );
   const overlays = !!(
+    appearance.open ||
+    browsing ||
+    inbox ||
+    personal ||
+    settingsOpen ||
     layoutOpen ||
     serverMembers ||
     rolesOpen ||
@@ -299,7 +316,7 @@ export function Home({
     adding ||
     creating ||
     creatingOp ||
-    members ||
+    membersRoom ||
     showAdmin ||
     hangarOpen ||
     calendarOpen ||
@@ -317,6 +334,26 @@ export function Home({
   );
   const { primary, listeners, busy } = radio.state;
   const inVoice = !!primary || listeners.length > 0 || busy;
+  const [voiceNotice, setVoiceNotice] = useState("");
+  const manualIdle = mode === "lounge" && !inVoice && !loggingOut && !showAdmin &&
+    !layoutOpen && !adding && !creating && !advanced;
+  const setupAllowed = manualIdle && !inviteNet;
+  const setupState = useRef({ layout: currentLayout, idle: setupAllowed });
+  useLayoutEffect(() => {
+    setupState.current = { layout: currentLayout, idle: setupAllowed };
+  }, [currentLayout, setupAllowed]);
+  // Losing directory listings during a cooldown must not unsubscribe us from
+  // live joins. A known owner binding is only a trigger, never authorization.
+  const watchOwner = !!currentLayout?.owner && !!currentLayout.channelAccess;
+  useLayoutEffect(() => {
+    setVoiceNotice("");
+    if (!watchOwner || !voiceEngine || loggingOut) return;
+    return watchNewJoinVoice(client, {
+      layout: () => setupState.current.layout,
+      disconnected: () => setupState.current.idle && voiceEngine.idleForVoiceSetup(),
+      manual: setVoiceNotice,
+    });
+  }, [client, voiceEngine, watchOwner, loggingOut]);
   const report = useRef(onTransmittingChange);
   report.current = onTransmittingChange;
   useEffect(() => {
@@ -336,9 +373,7 @@ export function Home({
       if (previous) report.current(null);
     };
   }, [voiceEngine, primary]);
-  useEffect(() => {
-    if (overlays) void radio.controller.current?.release();
-  }, [overlays]);
+
   // Refresh the operations list from joined rooms when Matrix state changes.
   useEffect(() => {
     const refresh = () => setOperations(listOperations(client));
@@ -382,7 +417,7 @@ export function Home({
     let timer: ReturnType<typeof setTimeout> | null = null;
     let revision = 0;
     const build = () => {
-      const turn = ++revision;
+      const turn = revision;
       const netRooms = listNets(client)
         .map((n) => client.getRoom(n.matrixRoomId))
         .filter((r): r is Room => r?.getMyMembership() === "join");
@@ -391,17 +426,31 @@ export function Home({
       });
     };
     const refresh = () => {
+      // Invalidate a pending build now, not after the debounce.
+      revision++;
       if (timer) clearTimeout(timer);
       timer = setTimeout(build, 150);
     };
+    const membership = ({ roomId }: Room, next: string) => {
+      // Don't keep a departed room visible while waiting for either request.
+      if (next !== "join") {
+        setLoungeNodes((nodes) =>
+          nodes.filter((n) => n.id !== roomId).map((n) => ({
+            ...n,
+            children: n.children.filter((c) => c.id !== roomId),
+          })),
+        );
+      }
+      refresh();
+    };
     build();
     const unsub = subscribeToNetsChanges(client, refresh);
-    client.on("Room.myMembership" as any, refresh);
+    client.on(RoomEvent.MyMembership, membership);
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
       unsub();
-      client.off("Room.myMembership" as any, refresh);
+      client.off(RoomEvent.MyMembership, membership);
     };
   }, [client, refreshId]);
 
@@ -453,14 +502,18 @@ export function Home({
       client.getRoom(resolved.channel.id)?.getMyMembership() === "join")
       ? resolved
       : null;
+  // Drop the overlay before committing a room switch or lost selection, even
+  // when the requested channel ID survives a membership or layout refresh.
+  if (membersRoom && membersRoom !== selected?.channel.id) setMembersRoom(null);
   const selectedOperation =
     operations.find((op) => op.id === selectedOperationId) ?? null;
 
   function handleSetMode(next: SidebarMode) {
+    if (next !== mode) radio.controller.current?.suspend();
     if (mode === "lounge") lastText.current = selectedChannelId;
     setDrawer(false);
     setAdvanced(false);
-    setMembers(false);
+    setMembersRoom(null);
     setMode(next);
     setSelectedChannelId(next === "lounge" ? lastText.current : null);
   }
@@ -554,17 +607,18 @@ export function Home({
     participants: voiceParticipants,
     speakers: activeSpeakers,
     tx: isTransmitting,
+    meter: voiceEngine?.transmission,
     me: client.getSafeUserId(),
     display: resolveDisplayName,
   };
-  const featured = currentEvent(operations, selectedOperationId);
+  const featured = profile?.events === false ? null : currentEvent(operations, selectedOperationId);
   const openEvent = (id: string) => {
     if (!operations.some((o) => o.id === id)) return;
     handleSetMode("ops");
     handleSelectOperation(id);
   };
   const calendar = () => setCalendarOpen(true);
-  const showMembers = () => setMembers(true);
+  const showMembers = () => setMembersRoom(selected?.channel.id ?? null);
   function resolveNetName(share: LocalShareState | null): string | null {
     if (!share) return null;
     const nets = listNets(client);
@@ -574,23 +628,37 @@ export function Home({
     return share.matrixRoomId.split(":")[0].replace("!", "");
   }
 
+  const {
+    layout: loungeRef,
+    divider,
+    width,
+    panes,
+    update,
+    warning,
+  } = useLoungePanes(
+    themeKey,
+    mode === "lounge" && !showAdmin && audioSetupComplete !== false,
+  );
   // Show first-run audio wizard until the user completes or skips it.
   // null = still loading settings (don't flash wizard), false = show wizard.
   if (audioSetupComplete === false) {
-    return <AudioSetupWizard onComplete={() => setAudioSetupComplete(true)} />;
+    return <AudioSetupWizard apply={personalOptions.onChangeAudioDevices} onComplete={() => setAudioSetupComplete(true)} />;
   }
 
   // When admin board is open, render it full-screen instead of the normal content
   if (showAdmin) {
     return (
-      <AdminBoard
-        client={client}
-        servers={serversForEditor}
-        bridges={bridges}
-        runnerStatuses={bridgeRunnerStatuses}
-        onSaveBridges={onSaveBridges}
-        onClose={() => setShowAdmin(false)}
-      />
+      <div className="hf-admin-screen h-full" data-skin={skin} style={appearance.style} ref={appearance.shell}>
+        <AdminBoard
+          initialTab={showAdmin}
+          client={client}
+          servers={serversForEditor}
+          bridges={bridges}
+          runnerStatuses={bridgeRunnerStatuses}
+          onSaveBridges={onSaveBridges}
+          onClose={() => setShowAdmin(false)}
+        />
+      </div>
     );
   }
 
@@ -616,11 +684,16 @@ export function Home({
     showGuide(false);
   };
   const addingNet = loungeNodes.find((n) => n.id === adding?.netId);
+  const findChannel = () => { showGuide(false); setDrawer(false); browse(true); };
   const channelGuide = (modal: boolean) => (
     <LoungeGuide
       client={client}
       nodes={loungeNodes}
       selected={selected?.channel.netId}
+      memberChannels={currentLayout?.enrolled && !currentLayout.owner ? {
+        count: currentLayout.listings?.available.categories.length ?? 0,
+        browse: findChannel,
+      } : undefined}
       close={modal ? () => showGuide(false) : undefined}
       invite={(net) => {
         showGuide(false);
@@ -635,16 +708,25 @@ export function Home({
         showGuide(false);
         setAdding({ netId: net.id, kind });
       }}
-      operations={() => {
+      operations={profile?.events === false ? undefined : () => {
         showGuide(false);
         handleSetMode("ops");
       }}
     />
   );
+  // Unlike Lounge radio, the station and legacy PTT controls do not suspend
+  // their global bindings when a Home overlay opens.
+  const independentPtt =
+    mode === "ops" &&
+    (selected
+      ? selected.channel.type === ChannelType.VOICE
+      : !!(selectedOperation && voiceEngine) || (advanced && !inVoice));
   let mainArea: React.ReactNode;
   if (selected && mode === "lounge") {
     mainArea = (
       <CommunityChat
+        showEvents={profile?.events}
+        message={messages}
         client={client}
         channel={selected.channel}
         netName={selected.netName}
@@ -688,7 +770,10 @@ export function Home({
       />
     );
   } else if (mode === "lounge") {
-    mainArea = channelGuide(false);
+    mainArea = !loungeNodes.length && !currentLayout?.listings && channelRefresh !== "ready" &&
+      (currentLayout?.enrolled || (!currentLayout && channelRefresh !== "error"))
+      ? pendingChannelGuide(channelRefresh, currentLayout?.enrolled ? findChannel : undefined)
+      : channelGuide(false);
   } else {
     // Ops mode fallback — keep NetListPanel for operations voice controls
     mainArea =
@@ -734,12 +819,52 @@ export function Home({
       );
   }
 
+  const accountActions = (
+    <>
+      <div className="hf-identity" title={client.getSafeUserId()}>
+        <Initial name={resolveDisplayName(info.me)} />
+        <bdi>{info.me}</bdi>
+      </div>
+      <button
+        className="hf-plain"
+        disabled={loggingOut}
+        onClick={async () => {
+          setLoggingOut(true);
+          try {
+            await radio.controller.current?.leaveAll();
+            await onLogout();
+          } finally {
+            setLoggingOut(false);
+          }
+        }}
+      >
+        {loggingOut ? "Logging out…" : "Log out"}
+      </button>
+    </>
+  );
   return (
     <div
       className="hf-shell flex h-full flex-col"
       data-skin={skin}
-      style={skin === "rpk" ? skinArt() : undefined}
+      ref={appearance.shell}
+      style={skin === "rpk" ? skinArt() : appearance.style}
     >
+      {/* Home owns the client, inbox and radio interlock. Only its trigger lives in the rail. */}
+      {messagesSlot &&
+        audioSetupComplete &&
+        createPortal(
+          <MessagesButton
+            client={client}
+            disabled={(overlays && !inbox) || independentPtt}
+            hint={
+              independentPtt
+                ? "Return to the Lounge to open Messages"
+                : undefined
+            }
+            open={() => messages()}
+          />,
+          messagesSlot,
+        )}
       <SharingStatusBar
         localShare={localShare}
         netName={resolveNetName(localShare)}
@@ -760,9 +885,43 @@ export function Home({
           <RegistrationQueue
             key={themeKey}
             nodes={loungeNodes}
+            listedChannels={currentLayout?.owner && currentLayout.listings && currentLayout.channelAccess
+              ? currentLayout.categories.reduce((n, cat) => n + cat.channels.filter(ch =>
+                  currentLayout.channelAccess!.published.includes(ch.id)).length, 0)
+              : undefined}
             server={registrationServer}
             open={requestsOpen}
             setOpen={setRequestsOpen}
+            settings={(queue) =>
+              settingsOpen && (
+                <ServerSettings
+                  server={registrationServer}
+                  name={serverName}
+                  communityTitle={profile?.name}
+                  welcome={profile?.welcome}
+                  question={profile?.question}
+                  customize={appearance.customize}
+                  studio={appearance.studio}
+                  actor={client.getSafeUserId()}
+                  close={() => setSettingsOpen(false)}
+                  netAdmin={!!adminCaps?.isAnyAdmin}
+                  inVoice={inVoice}
+                  admin={(tab) => {
+                    if (adminCaps?.isAnyAdmin && !inVoice) {
+                      setDrawer(false);
+                      setShowAdmin(tab);
+                    }
+                  }}
+                  queue={queue}
+                  layout={setLayoutOpen}
+                  members={() => setServerMembers(true)}
+                  roles={setRolesOpen}
+                  hasInvite={hasInvite}
+                  invitations={() => setLinksOpen(true)}
+                  guide={() => showGuide(true)}
+                />
+              )
+            }
           />
           {mode === "lounge" && (
             <button className="hf-plain" onClick={() => showGuide(true)}>
@@ -778,51 +937,24 @@ export function Home({
                   ? "Leave voice to open administration"
                   : "Administration"
               }
-              onClick={() => setShowAdmin(true)}
+              onClick={() => setShowAdmin("roster")}
             >
               Admin
             </button>
           )}
-          <label className="hf-theme">
-            Theme
-            <select
-              aria-label="Theme"
-              value={skin}
-              onChange={(e) => {
-                const value = e.target.value;
-                setSkin(value);
-                try {
-                  localStorage.setItem(themeKey, value);
-                  warnTheme(false);
-                } catch {
-                  warnTheme(true);
-                }
-              }}
+          {mode === "lounge" ? (
+            <button
+              className="hf-tool hf-details-toggle"
+              aria-expanded={panes.details}
+              title={panes.details ? "Hide details" : "Show details"}
+              aria-label={panes.details ? "Hide details" : "Show details"}
+              onClick={() => update({ details: !panes.details })}
             >
-              <option value="default">Dark</option>
-              <option value="rpk">RPK!</option>
-            </select>
-          </label>
-          {themeWarning && <small role="status">Theme not saved</small>}
-          <div className="hf-identity" title={client.getSafeUserId()}>
-            <Initial name={resolveDisplayName(info.me)} />
-            <bdi>{info.me}</bdi>
-          </div>
-          <button
-            className="hf-plain"
-            disabled={loggingOut}
-            onClick={async () => {
-              setLoggingOut(true);
-              try {
-                await radio.controller.current?.leaveAll();
-                await onLogout();
-              } finally {
-                setLoggingOut(false);
-              }
-            }}
-          >
-            {loggingOut ? "Logging out…" : "Log out"}
-          </button>
+              <OpsIcon name="details" />
+            </button>
+          ) : (
+            accountActions
+          )}
         </div>
       </header>
       {/* Crew-boarding toast stack — fixed top-right, max 3 visible */}
@@ -843,11 +975,21 @@ export function Home({
         </div>
       )}
 
+      {voiceNotice && watchOwner && mode === "lounge" && (
+        <div className="hf-voice-setup-notice">
+          <span role="status">{voiceNotice}</span>
+          <button className="hf-plain" onClick={() => setVoiceNotice("")}>Dismiss</button>
+        </div>
+      )}
       {/* Mode rail | channel sidebar | main area */}
       <div
-        className={
-          mode === "ops" ? "ops-layout" : "hf-lounge flex min-h-0 flex-1"
+        ref={loungeRef}
+        style={
+          mode === "lounge"
+            ? ({ "--hf-width": `${width}px` } as React.CSSProperties)
+            : undefined
         }
+        className={mode === "ops" ? "ops-layout" : "hf-lounge min-h-0 flex-1"}
       >
         {mode === "ops" ? (
           <OperationsNav
@@ -892,26 +1034,24 @@ export function Home({
           </OperationsNav>
         ) : (
           <CommunityNav
+            showSettings={() => setSettingsOpen(true)}
+            browse={() => {
+              setDrawer(false);
+              browse(true);
+            }}
             showLayout={(start = "channels") => {
               setDrawer(false);
               setLayoutOpen(start);
             }}
             layout={currentLayout}
-            showServerMembers={() => {
-              setDrawer(false);
-              setServerMembers(true);
-            }}
-            showRoles={() => {
-              setDrawer(false);
-              setRolesOpen(true);
-            }}
-            showLinks={() => {
-              setDrawer(false);
-              setLinksOpen(true);
-            }}
-            hasInvite={!!invitation}
+            listings={currentLayout?.listings}
+            channelRefresh={channelRefresh}
+            refreshChannels={() => refreshTree(v => v + 1)}
+            hasInvite={hasInvite}
             client={client}
-            server={serverEntry.label || client.getDomain() || "Community"}
+            server={profile?.name || serverName}
+            profile={profile}
+            chooseInterests={appearance.interests ? () => {setDrawer(false); setRolesOpen("My roles")} : undefined}
             nodes={loungeNodes}
             selected={selected?.channel.id ?? null}
             info={info}
@@ -919,6 +1059,11 @@ export function Home({
             event={featured}
             open={openEvent}
             select={openText}
+            openJoinedText={overlays || selectedChannelId !== null ? undefined : id => {
+              // A queued manual selection also wins before the next render.
+              setSelectedChannelId(current => current ?? id);
+              setDrawer(false);
+            }}
             calendar={calendar}
             hangar={() => setHangarOpen(true)}
             organizations={() => setOrganizationsOpen(true)}
@@ -932,65 +1077,131 @@ export function Home({
             close={() => setDrawer(false)}
           />
         )}
+        {mode === "lounge" && divider}
         <div className="ops-main min-w-0 flex-1 overflow-hidden">
           {mainArea}
         </div>
-        {mode === "lounge" ? (
-          <CommunityContext
-            client={client}
-            event={featured}
-            open={openEvent}
-            calendar={calendar}
-            info={info}
-            channelId={selected?.channel.id ?? null}
-            showMembers={showMembers}
-          />
-        ) : (
-          selected && (
-            <div className="hf-channel-roster w-48 shrink-0 border-l border-slate-800 bg-slate-950">
-              <RosterPanel
+        {mode === "lounge"
+          ? panes.details && (
+              <CommunityContext
+                showEvents={profile?.events}
+                panes={panes}
+                update={update}
+                message={messages}
                 client={client}
-                netId={selected.channel.netId}
-                voiceEngine={voiceEngine}
+                event={featured}
+                open={openEvent}
+                calendar={calendar}
+                info={info}
+                channelId={selected?.channel.id ?? null}
+                showMembers={showMembers}
               />
-            </div>
-          )
+            )
+          : selected && (
+              <div className="hf-channel-roster w-48 shrink-0 border-l border-slate-800 bg-slate-950">
+                <RosterPanel
+                  client={client}
+                  netId={selected.channel.netId}
+                  voiceEngine={voiceEngine}
+                />
+              </div>
+            )}
+        {mode === "lounge" && (
+          <CommunityConsole
+            info={info}
+            enabled={!overlays}
+            guide={() => showGuide(true)}
+            voiceSettings={() => {
+              setDrawer(false);
+              setVoiceFirst(true);
+              setPersonal(true);
+            }}
+            personal={() => {
+              setDrawer(false);
+              setVoiceFirst(false);
+              setPersonal(true);
+            }}
+          />
         )}
       </div>
-      {(mode === "lounge" || inVoice) && (
+      {personal && (
+        <LoungeDialog
+          title="Personal settings"
+          close={() => setPersonal(false)}
+          busy={loggingOut}
+        >
+          <SettingsMenu
+            {...personalOptions}
+            voiceFirst={voiceFirst}
+            voiceLocked={independentPtt}
+            talkRoom={primary ? {scope:radio.scope, label:routeLabel(rooms,primary)} : undefined}
+            onClose={() => setPersonal(false)}
+            account={
+              <div className="lg-stack">
+                {appearance.controls}
+                {accountActions}
+              </div>
+            }
+          />
+        </LoungeDialog>
+      )}
+      {appearance.dialog}
+      {warning && (
+        <small role="status" className="hf-pane-warning">
+          Layout not saved on this device
+        </small>
+      )}
+      {mode === "ops" && inVoice && (
         <CommunityConsole
           info={info}
           enabled={!overlays}
           guide={() => showGuide(true)}
         />
       )}
+      {browsing && (
+        <ChannelBrowser
+          key={`${themeKey}:${currentLayout?.revision ?? ""}`}
+          client={client}
+          server={registrationServer}
+          close={() => browse(false)}
+          changed={() => refreshTree((v) => v + 1)}
+        />
+      )}
       {layoutOpen && (
         <CommunityLayout
-          startDiscord={layoutOpen === "discord"}
+          start={layoutOpen}
           key={themeKey}
           client={client}
           server={registrationServer}
           nodes={rawNodes}
+          connected={inVoice}
           close={() => setLayoutOpen(false)}
+          openRoles={() => {
+            setLayoutOpen(false);
+            setRolesOpen(true);
+          }}
           changed={(next) => {
-            setLayout(next);
+            setLayout((previous) => mergeLoungeLayout(previous, next));
             refreshTree((v) => v + 1);
           }}
         />
       )}
       {serverMembers && (
         <ServerMembers
+          message={messages}
           key={themeKey}
           server={registrationServer}
           close={() => setServerMembers(false)}
-          roles={() => {
+          roles={(manage) => {
             setServerMembers(false);
-            setRolesOpen(true);
+            setRolesOpen(manage ? "Members" : true);
           }}
         />
       )}
       {rolesOpen && (
         <CommunityRoles
+          actor={client.getSafeUserId()}
+          start={rolesOpen === true ? undefined : rolesOpen}
           key={themeKey}
           server={registrationServer}
           close={() => setRolesOpen(false)}
@@ -1006,21 +1217,38 @@ export function Home({
           }}
         />
       )}
-      {members && selected && (
-        <LoungeDialog title="Room members" close={() => setMembers(false)}>
+      {inbox && (
+        <DirectInbox
+          key={themeKey}
+          client={client}
+          initialPeer={inbox.peer}
+          close={() => setInbox(undefined)}
+        />
+      )}
+      {membersRoom && membersRoom === selected?.channel.id && (
+        <LoungeDialog title="Room members" close={() => setMembersRoom(null)}>
           <div className="lg-stack">
             {client
-              .getRoom(selected.channel.id)
+              .getRoom(membersRoom)
               ?.getJoinedMembers()
               .map((m) => (
                 <div key={m.userId} className="hf-ship">
                   <Initial name={m.name} />
                   <bdi>{m.userId}</bdi>
+                  {m.userId !== client.getUserId() && (
+                    <button
+                      className="hf-small"
+                      aria-label={`Message ${m.userId}`}
+                      onClick={() => messages(m.userId)}
+                    >
+                      Message
+                    </button>
+                  )}
                 </div>
               ))}
             <button
               className="community-action"
-              onClick={() => setMembers(false)}
+              onClick={() => setMembersRoom(null)}
             >
               Close
             </button>
@@ -1032,6 +1260,9 @@ export function Home({
         <LoungeInvite
           net={inviteNet}
           client={client}
+          layout={currentLayout}
+          idleForVoiceSetup={() => manualIdle && !!voiceEngine?.idleForVoiceSetup()}
+          legacyVoiceVerified={() => !currentLayout && !!voiceEngine?.legacyVoiceVerified()}
           close={() => setInviteNet(null)}
           connected={inVoice}
         />

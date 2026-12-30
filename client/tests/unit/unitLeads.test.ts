@@ -145,6 +145,7 @@ function fixture() {
   const createRoom = vi.fn(
     async (config: { initial_state: { type: string; content: object }[] }) => {
       room(crew, [pilot, gunner], pilot);
+      put(crew, "m.room.create", "", { room_version: "11" }, pilot);
       for (const item of config.initial_state)
         put(crew, item.type, "", item.content, pilot);
       put(crew, "m.room.join_rules", "", { join_rule: "invite" }, pilot);
@@ -296,6 +297,17 @@ it.each([
   if (reason === "new request") put(op, request, "unit:Escort", duty);
   await expect(duties.openUnit(client, op, duty)).rejects.toThrow();
   expect(createRoom).not.toHaveBeenCalled();
+});
+it("a lead marker cannot turn a DM into a crew room or a proposal", async () => {
+  const { client, duty, send, put, as } = await delegated();
+  await duties.openUnit(client, op, duty);
+  put(crew, "m.room.create", "", { room_version: "11", type: "org.hailfreq.direct" }, pilot);
+  expect(duties.unitRoom(client, op, duty)).toBeUndefined();
+  await expect(duties.reportUnit(client, op, duty, crew, ["Gunner", "Pilot"])).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(1);
+  as(commander);
+  put(op, reply, pilot, { requestId: duty.id, roomId: crew, roles: ["Gunner", "Pilot"] }, pilot);
+  expect(duties.proposal(client, op, org, seats, duty)).toBeUndefined();
 });
 it.each(["pending", "extra", "changed marker", "forged role", "no permission"])(
   "no ready report after %s",

@@ -3,6 +3,7 @@ import {
   loadCircuitKey,
   prepareCircuit,
   publishCircuitKey,
+  requestStation,
   waitForStationSync,
 } from "../../src/renderer/voice/operationRadio";
 
@@ -36,7 +37,12 @@ function setup() {
     getPaginationToken: vi.fn((): string | null => null),
     getNeighbouringTimeline: vi.fn((): object | null => null),
   };
+  const creation: Record<string, unknown> = { room_version: "12" };
   const room = {
+    roomId: route.circuitId,
+    currentState: {
+      getStateEvents: (type: string) => type === "m.room.create" ? { getContent: () => creation } : null,
+    },
     getMyMembership: () => "join",
     getEncryptionTargetMembers: async () =>
       route.members.map((userId) => ({ userId, membership: "join" })),
@@ -53,8 +59,32 @@ function setup() {
     paginateEventTimeline: vi.fn<() => Promise<boolean>>(),
     sendEvent: vi.fn(),
   };
-  return { client, room, timeline, event, events, key };
+  return { client, room, timeline, event, events, key, creation };
 }
+test("station review rejects a server route into an accepted direct room", async () => {
+  const { client, creation } = setup();
+  Object.assign(client, { getAccessToken: () => "fixture", getHomeserverUrl: () => "https://lab.invalid" });
+  const plan = { identity: me, operationId: "!op:test", organizationId: "!org:test", routes: [route] };
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => plan })));
+  try {
+    await expect(requestStation(client as any, plan.operationId)).resolves.toEqual(plan);
+    creation.type = "org.hailfreq.direct";
+    await expect(requestStation(client as any, plan.operationId)).rejects.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+test("direct rooms cannot supply station history or receive radio keys", async () => {
+  const { client, creation } = setup();
+  creation.type = "org.hailfreq.direct";
+  await expect(loadCircuitKey(client as any, route)).rejects.toThrow();
+  await expect(publishCircuitKey(client as any, route)).rejects.toThrow();
+  await expect(waitForStationSync(client as any, {
+    operationId: "!op:test", organizationId: "!org:test", routes: [route],
+  }, () => false)).rejects.toThrow();
+  expect(client.createMessagesRequest).not.toHaveBeenCalled();
+  expect(client.sendEvent).not.toHaveBeenCalled();
+});
 test("station keys require encrypted timeline provenance, epoch and issuing member", async () => {
   const { client, event, key } = setup();
   expect((await loadCircuitKey(client as any, route))?.bytes).toEqual(
@@ -340,8 +370,8 @@ test("a restored station waits for current operation state and the circuit head 
     let state = "planning";
     Object.assign(room, {
       currentState: {
-        getStateEvents: () => ({
-          getContent: () => ({ state, organizationId: "!org" }),
+        getStateEvents: (type: string) => ({
+          getContent: () => type === "m.room.create" ? { room_version: "12" } : { state, organizationId: "!org" },
         }),
       },
     });

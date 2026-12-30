@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { IpcChannelName, IpcChannels, StationKeyEvent } from "../shared/ipc";
+import type { IpcChannelName, IpcChannels, LoungeKeyEvent, StationKeyEvent } from "../shared/ipc";
 
 const api = {
   invoke: <K extends IpcChannelName>(
@@ -15,6 +15,16 @@ const api = {
     const handler = (_event: unknown, id: string) => cb(id);
     ipcRenderer.on("station:hudClosed", handler);
     return () => { ipcRenderer.off("station:hudClosed", handler); };
+  },
+  onVoiceSuspend: (cb: () => void) => {
+    const handler = () => cb();
+    ipcRenderer.on("voice:suspend", handler);
+    return () => { ipcRenderer.off("voice:suspend", handler); };
+  },
+  onLoungeKey: (cb: (event: LoungeKeyEvent) => void) => {
+    const handler = (_event: unknown, payload: LoungeKeyEvent) => cb(payload);
+    ipcRenderer.on("lounge:key", handler);
+    return () => { ipcRenderer.off("lounge:key", handler); };
   },
   onStationKey: (cb: (event: StationKeyEvent) => void) => {
     const handler = (_event: unknown, payload: StationKeyEvent) => cb(payload);

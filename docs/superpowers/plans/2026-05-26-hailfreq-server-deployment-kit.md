@@ -29,7 +29,7 @@ mkdir -p server/{synapse,livekit,coturn,caddy,scripts,tests,docs}
 
 - [ ] **Step 2: Write `server/README.md`**
 
-```markdown
+````markdown
 # Hailfreq Server Kit
 
 Self-host a privacy-first Matrix homeserver tuned for Hailfreq. Single-VPS docker-compose deployment.
@@ -54,7 +54,7 @@ docker compose up -d
 - `scripts/` — setup, secrets, healthcheck, admin bootstrap
 - `tests/` — integration tests
 - `docs/` — operator documentation
-```
+````
 
 - [ ] **Step 3: Write `server/.gitignore`**
 
@@ -561,7 +561,7 @@ The setup script (Task 10) will conditionally substitute either the rendered Cit
 
 - [ ] **Step 3: Write `server/docs/citizenid-setup.md`**
 
-```markdown
+````markdown
 # CitizenID OIDC Setup
 
 Hailfreq supports CitizenID (https://citizenid.space) as a primary login provider. This gives members RSI-verified identity badges.
@@ -615,7 +615,7 @@ To run with local-account login only, leave `CITIZENID_CLIENT_ID` and `CITIZENID
 - **"OIDC provider citizenid not configured"** — check that `CITIZENID_CLIENT_ID` and `CITIZENID_CLIENT_SECRET` are non-empty in `.env` and that you re-ran `./scripts/setup.sh`.
 - **"invalid redirect_uri"** — the redirect URI configured in CitizenID must exactly match `https://YOUR_HAILFREQ_DOMAIN/_synapse/client/oidc/callback` including the trailing slash convention.
 - **OIDC discovery fails** — check that your server can reach `https://citizenid.space/.well-known/openid-configuration` from inside the Synapse container: `docker compose exec synapse curl -fSs https://citizenid.space/.well-known/openid-configuration`.
-```
+````
 
 - [ ] **Step 4: Commit**
 
@@ -1541,7 +1541,7 @@ git commit -m "server: create-admin.sh wrapper for first-user bootstrap"
 
 - [ ] **Step 1: Write `server/docs/deployment.md`**
 
-```markdown
+````markdown
 # Hailfreq Server Deployment Guide
 
 Set up a Hailfreq server on a single cloud VPS.
@@ -1699,11 +1699,11 @@ See [`backup.md`](backup.md). Minimum daily backup: `postgres_data` volume + `.e
 ## Troubleshooting
 
 See [`troubleshooting.md`](troubleshooting.md).
-```
+````
 
 - [ ] **Step 2: Write `server/docs/dns-setup.md`**
 
-```markdown
+````markdown
 # DNS Setup for Hailfreq
 
 Your Hailfreq server needs **one DNS A record** pointing your chosen subdomain at your VPS's public IPv4 address.
@@ -1742,7 +1742,7 @@ dig +short radio.your-guild.com
 ## .well-known auto-discovery
 
 Synapse handles `.well-known/matrix/client` and `.well-known/matrix/server` automatically via Caddy. You do **not** need to set up `_matrix._tcp` SRV records — federation is disabled per the Hailfreq design.
-```
+````
 
 - [ ] **Step 3: Commit**
 
@@ -1804,7 +1804,7 @@ Document for your members: **use a personal VPN** if you want IP privacy. A VPN 
 
 - [ ] **Step 2: Write `server/docs/backup.md`**
 
-```markdown
+````markdown
 # Backup Strategy
 
 The minimum thing to back up: the Postgres `synapse` database and the `.env` file. Everything else is reproducible from the repo.
@@ -1848,11 +1848,11 @@ docker compose up -d
 End-to-end encrypted message **content** in rooms is encrypted with keys held by members' devices, not by your server. If a member loses all their devices AND their Recovery Key, their encrypted history is unrecoverable — backups of `postgres_data` only restore the ciphertext, not the keys.
 
 This is fundamental to Tier 3 privacy. Document it in your member onboarding.
-```
+````
 
 - [ ] **Step 3: Write `server/docs/troubleshooting.md`**
 
-```markdown
+````markdown
 # Troubleshooting
 
 ## Stack won't start
@@ -1919,11 +1919,11 @@ This is expected E2E behavior. The member needs to either:
 2. Restore from their Recovery Key.
 
 If they lost both: encrypted history is permanently unrecoverable. This is by design — there is no operator backdoor. Direct them to set up Recovery Key properly on all future devices.
-```
+````
 
 - [ ] **Step 4: Write `server/docs/update.md`**
 
-```markdown
+````markdown
 # Updating Hailfreq Server
 
 ```bash
@@ -1948,7 +1948,7 @@ Always check Synapse upgrade notes before upgrading: https://element-hq.github.i
 ## Backup before upgrading
 
 Always take a fresh Postgres dump before any version upgrade. See [`backup.md`](backup.md).
-```
+````
 
 - [ ] **Step 5: Commit**
 

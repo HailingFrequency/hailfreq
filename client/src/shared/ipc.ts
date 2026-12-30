@@ -49,6 +49,14 @@ export interface DesktopCaptureSource {
   kind: "screen" | "window";
 }
 
+export type LoungeAction = "talk" | "mute" | "deafen";
+export type LoungeBindings = Partial<Record<LoungeAction, string>>;
+export type LoungeKeyEvent = {
+  id: string;
+  action: LoungeAction;
+  direction: "down" | "up" | "cancel" | "lost";
+};
+
 export type StationRoute = "crew" | "orders";
 export type StationBindings = Partial<Record<StationRoute, string>>;
 export type StationKeyEvent = { id: string; direction: "lost" } |
@@ -59,6 +67,8 @@ export interface IpcChannels {
   "layout:discord": { args: [string]; result: string };
   "app:version": { args: []; result: string };
   "app:platform": { args: []; result: NodeJS.Platform };
+  "lounge:arm": { args: [{ id: string; bindings: LoungeBindings; toggle?: boolean }]; result: LoungeBindings | null };
+  "lounge:disarm": { args: [{ id: string }]; result: void };
   "station:arm": { args: [{ id: string; bindings: StationBindings }]; result: StationBindings | null };
   "station:disarm": { args: [string]; result: void };
   "station:hud": { args: [import("./radioHud").HudCommand]; result: boolean };

@@ -20,6 +20,7 @@ function circuit(
   overrides: Record<string, object> = {},
 ) {
   const events: Record<string, object> = {
+    "m.room.create": { room_version: "11" },
     "m.room.encryption": { algorithm: "m.megolm.v1.aes-sha2" },
     "m.room.join_rules": { join_rule: "invite" },
     "m.room.history_visibility": { history_visibility: "joined" },
@@ -38,7 +39,7 @@ function circuit(
     getMembersWithMembership: (_membership: string): { userId: string }[] => [],
     currentState: {
       getStateEvents: (type: string) =>
-        events[type] && { getContent: () => events[type] },
+        events[type] && { event: { content: events[type] }, getContent: () => events[type] },
     },
   };
 }
@@ -107,6 +108,68 @@ test("crew and orders choices distinguish same-name rooms by full ID without aut
   }
   expect(html).toContain(`aria-label="Circuit for ${pilot}"`);
   expect(html).toContain('placeholder="Orders room ID (optional)"');
+});
+function direct(roomId: string) {
+  return circuit(roomId, [me, pilot], {
+    "m.room.create": {
+      room_version: "11", type: "org.hailfreq.direct", "m.federate": false,
+      "org.hailfreq.direct": { version: 1, recipient: pilot },
+    },
+  });
+}
+test("neither crew nor orders offers an accepted DM with the exact audience", () => {
+  const html = view(
+    [direct("!dm:test"), circuit("!radio:test", [me, pilot]),
+      circuit("!unsynced:test", [me, pilot], { "m.room.create": {} })],
+    [rows[0], { ...rows[1], shipId: rows[0].shipId }].map((s) => ({ ...s, circuitId: "" })),
+  );
+  expect(html.match(/<option value="!radio:test"/g)).toHaveLength(2);
+  expect(html).not.toContain("!dm:test");
+  expect(html).not.toContain("!unsynced:test");
+});
+test.each(["crew", "orders"])("typed %s DM IDs fail preflight and activation before any publish", async (kind) => {
+  const client = setup([], "active");
+  const id = "!dm:test";
+  client.getRooms().push(direct(id));
+  const seats = kind === "crew" ? rows.map((s) => ({ ...s, shipId: "Flagship", circuitId: id })) : rows;
+  const orders = kind === "orders" ? id : "!command:test";
+  const error = new RegExp(`${kind} room`, "i");
+  expect(radioSetup.fleetPreflight(client as any, op, org, seats, orders).blocked).toMatch(error);
+  await expect(assignStations(client as any, op, org, seats, orders)).rejects.toThrow(error);
+  expect(client.sendStateEvent).not.toHaveBeenCalled();
+});
+test("a known former DM cannot be copied or assigned as another ship's room", async () => {
+  const client = setup();
+  client.getRooms().push({ ...direct(rows[1].circuitId), getMyMembership: () => "leave" });
+  const seats = [...rows, { ...rows[1], userId: "@gunner:test", circuitId: "", orders: false }];
+  expect(view(client.getRooms(), seats)).not.toContain("Use !escort:test for remaining");
+  await expect(assignStations(client as any, op, org, rows, "!command:test")).rejects.toThrow(/Escort/);
+  expect(client.sendStateEvent).not.toHaveBeenCalled();
+});
+test("a remote ID resolving to a DM during the organization link never reaches the roster", async () => {
+  const client = setup();
+  client.sendStateEvent.mockImplementationOnce(async () => { client.getRooms().push(direct(rows[1].circuitId)); });
+  await expect(assignStations(client as any, op, org, rows, "!command:test")).rejects.toThrow(/Escort/);
+  expect(client.sendStateEvent).toHaveBeenCalledTimes(1);
+});
+test("recheck orders after the roster write before publishing the active operation", async () => {
+  const client = setup();
+  client.sendStateEvent.mockImplementation(async (_, type) => {
+    if (type === "org.hailfreq.roster") client.getRooms()[1] = direct("!command:test");
+  });
+  await expect(assignStations(client as any, op, org, rows, "!command:test")).rejects.toThrow(/orders room/i);
+  expect(client.sendStateEvent).toHaveBeenCalledTimes(2);
+});
+test("suspending an old assignment does not republish a previous DM as orders", async () => {
+  const client = setup([], "active");
+  client.getRooms().push(direct("!dm:test"));
+  const space = client.getRoom(op)! as any;
+  const lookup = space.currentState.getStateEvents;
+  space.currentState.getStateEvents = (type: string) => type === "org.hailfreq.operation"
+    ? { ...lookup(type), getContent: () => ({ ...lookup(type).getContent(), ordersId: "!dm:test" }) }
+    : lookup(type);
+  await assignStations(client as any, op, org, rows, "!command:test");
+  expect(JSON.stringify(client.sendStateEvent.mock.calls)).not.toContain("!dm:test");
 });
 test("choices require exactly the assigned people, all joined and no outstanding invites", () => {
   const html = view([

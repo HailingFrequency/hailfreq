@@ -9,7 +9,7 @@
   max-width: 100vw;
 }
 .reg-modal::backdrop {
-  background: #020713e8;
+  background: var(--skin-backdrop, #020713e8);
 }
 .reg-page {
   height: 100%;
@@ -23,10 +23,10 @@
   margin: auto;
   width: min(100%, 448px);
   padding: clamp(16px, 3vw, 28px);
-  border: 1px solid #263b52;
+  border: 1px solid var(--skin-line, #263b52);
   border-radius: 14px;
-  background: #0f192a;
-  color: #e6edf6;
+  background: var(--skin-panel, #0f192a);
+  color: var(--skin-text, #e6edf6);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -40,16 +40,16 @@
   display: grid;
   gap: 10px;
   padding: 14px;
-  border: 1px solid #29475e;
+  border: 1px solid var(--skin-line, #29475e);
   border-radius: 10px;
-  background: linear-gradient(120deg, #10283b, #0b1426);
+  background: linear-gradient(120deg, var(--skin-soft, #10283b), var(--skin-bg, #0b1426));
   min-width: 0;
 }
 .reg-admin blockquote {
-  border-left: 2px solid #5dc4e5;
-  background: #050b1666;
+  border-left: 2px solid var(--skin-accent, #5dc4e5);
+  background: var(--skin-bg, #050b1666);
   padding: 8px 12px;
-  color: #d9e7f4;
+  color: var(--skin-text, #d9e7f4);
 }
 .reg-line {
   display: flex;
@@ -62,44 +62,44 @@
   flex: 1;
   padding: 8px;
   border-radius: 6px;
-  background: #192739;
-  color: #d4e9fb;
+  background: var(--skin-field, #192739);
+  color: var(--skin-text, #d4e9fb);
   font: 14px monospace;
 }
 .reg-admin summary {
   cursor: pointer;
-  color: #7dd3fc;
+  color: var(--skin-accent, #7dd3fc);
   padding: 6px 0;
 }
 .reg-card small,
 .reg-admin small {
-  color: #9bb2cb;
+  color: var(--skin-sub, #9bb2cb);
   display: block;
   font-size: 12px;
 }
 .reg-event {
-  border-top: 1px solid #2c3d51;
+  border-top: 1px solid var(--skin-line, #2c3d51);
   padding: 10px 0;
 }
 .reg-badge {
   display: inline-flex;
   gap: 6px;
   align-items: center;
-  background: #0a2338;
-  color: #a4e6ff;
+  background: var(--skin-soft, #0a2338);
+  color: var(--skin-accent, #a4e6ff);
   font-size: 12px;
   font-weight: 600;
   padding: 6px 8px;
   border-radius: 8px;
-  border: 1px solid #2c5471;
+  border: 1px solid var(--skin-line, #2c5471);
   white-space: nowrap;
 }
 .reg-badge:hover {
-  border-color: #78dbff;
+  border-color: var(--skin-accent, #78dbff);
 }
 .reg-badge b {
-  background: #8cddff;
-  color: #061726;
+  background: var(--skin-accent, #8cddff);
+  color: var(--skin-ink, #061726);
   border-radius: 8px;
   padding: 0 5px;
 }

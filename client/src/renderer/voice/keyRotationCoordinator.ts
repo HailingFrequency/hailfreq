@@ -1,18 +1,18 @@
 import type { MatrixClient, MatrixEvent } from "matrix-js-sdk";
-import { rotateSframeKey, listSframeKeys } from "./sframeKeys";
-
-const SFRAME_KEY_EVENT = "org.hailfreq.net.sframe-key";
+import { rotateSframeKey, listSframeKeys, senderHasKeyAuthority, SFRAME_KEY_EVENT, KEY_AUTHORITY_PL } from "./sframeKeys";
 
 export interface RotationHandle {
   unsubscribe(): void;
 }
 
 export interface CoordinatorEvents {
+  /** Stable for one join only, including its final key catch-up. */
+  guard?: (roomId: string) => (() => void) | undefined;
   /**
    * Called whenever a new SFrame key is observed — either because this member
    * just rotated it, or because a remote rotation event arrived on the timeline.
    */
-  onNewKey: (matrixRoomId: string, keyBytes: Uint8Array, keyIndex: number) => void;
+  onNewKey: (matrixRoomId: string, keyBytes: Uint8Array, keyIndex: number) => void | Promise<void>;
 }
 
 /**
@@ -25,18 +25,20 @@ export interface CoordinatorEvents {
  *   - Every member with PL≥50 independently generates + uploads a new key.
  *     Multiple concurrent uploads are benign: each occupies a distinct timeline
  *     position; all members pick up the latest key they observe.
- *   - Remote rotations: Room.timeline events of type org.hailfreq.net.sframe-key
- *     from other senders cause onNewKey to fire with the newest key in the room.
- *
- * Null-safety: the keyProvider may not be configured yet (Task 12 wires E2EE);
- * the caller (VoiceEngine) guards with instanceof ExternalE2EEKeyProvider before
- * calling setKey.
+ *   - Apply local and remote rotations in confirmed timeline order, not in
+ *     the order that uploads or decryption promises resolve.
  */
 export function startKeyRotationCoordinator(
   client: MatrixClient,
   netMatrixRoomIds: () => Set<string>,
   events: CoordinatorEvents,
 ): RotationHandle {
+  let active = true;
+  const monitor = (roomId: string, guard?: () => void) => {
+    if (!active || !netMatrixRoomIds().has(roomId) || events.guard?.(roomId) !== guard) return false;
+    guard?.();
+    return true;
+  };
   /**
    * Membership-change handler: detect forced removal (kick or ban) and rotate.
    * `event` is a MatrixEvent of type m.room.member; `_member` is unused but
@@ -63,70 +65,63 @@ export function startKeyRotationCoordinator(
 
     if (!isForcedRemoval) return;
 
-    const room = client.getRoom(roomId);
-    if (!room) return;
-
-    // Only PL≥50 members participate in rotation (i.e., speakers / moderators).
-    const myPl = room.getMember(client.getSafeUserId())?.powerLevel ?? 0;
-    if (myPl < 50) return;
-
+    const guard = events.guard?.(roomId);
+    const allowed = () => monitor(roomId, guard) &&
+      (client.getRoom(roomId)?.getMember(client.getSafeUserId())?.powerLevel ?? 0) >= KEY_AUTHORITY_PL;
     try {
-      const { keyBytes, keyIndex } = await rotateSframeKey(client, roomId);
-      events.onNewKey(roomId, keyBytes, keyIndex);
-    } catch (err) {
-      console.error("[keyRotationCoordinator] Key rotation failed for %s:", roomId, err);
+      if (!allowed() || !await client.getCrypto()?.isEncryptionEnabledInRoom(roomId)) return;
+      // Matrix confirms a local upload via Room.localEchoUpdated. A delayed
+      // send response must not roll back another moderator's later rotation.
+      await rotateSframeKey(client, roomId, allowed);
+    } catch {
+      console.error("[keyRotationCoordinator] Key rotation failed");
     }
   };
 
-  /**
-   * Timeline handler: pick up key-rotation events published by other members.
-   * Skip own events — we already applied the key in membershipHandler above.
-   * Wait briefly if the event is still being Megolm-decrypted.
-   */
+  // One queue per join. A slow LiveKit import must not overwrite a newer key.
+  // Remember only the event ID, not the plaintext, across duplicate SDK notices.
+  const imports = new WeakMap<object, { tail: Promise<void>; applied?: string }>();
   const timelineHandler = async (event: MatrixEvent): Promise<void> => {
-    if (event.getType() !== SFRAME_KEY_EVENT) return;
-
     const roomId = event.getRoomId();
-    if (!roomId || !netMatrixRoomIds().has(roomId)) return;
-
-    // Own uploads are handled by the membershipHandler path; skip here to avoid
-    // double-application on the rotating member's device.
-    if (event.getSender() === client.getSafeUserId()) return;
-
-    // Wait for Megolm decryption to complete before reading the key event content.
-    // The SDK emits "Event.decrypted" when decryption finishes (success or error).
-    // Fall back to 50ms polling if the event's once() API is unavailable.
-    if (event.isBeingDecrypted()) {
-      await new Promise<void>((resolve) => {
-        try {
-          (event as any).once("Event.decrypted", () => resolve());
-        } catch {
-          const interval = setInterval(() => {
-            if (!event.isBeingDecrypted()) {
-              clearInterval(interval);
-              resolve();
-            }
-          }, 50);
-        }
-      });
-    }
-
-    // Re-scan the full timeline so the index assignment is authoritative
-    // regardless of whether this device missed earlier key events.
-    const all = await listSframeKeys(client, roomId);
-    const latest = all[all.length - 1];
-    if (!latest) return;
-
-    events.onNewKey(roomId, latest.keyBytes, latest.keyIndex);
+    if (!roomId || !active || !netMatrixRoomIds().has(roomId) || event.status || !event.isEncrypted()) return;
+    const guard = events.guard?.(roomId);
+    const current = () => monitor(roomId, guard) && senderHasKeyAuthority(client.getRoom(roomId), event);
+    try {
+      if (!current()) return;
+      // Room.timeline can fire before Matrix has even started Megolm decryption.
+      if (event.getType() === "m.room.encrypted" || event.isBeingDecrypted()) await client.decryptEventIfNeeded(event);
+      if (!current() || event.getType() !== SFRAME_KEY_EVENT || event.isDecryptionFailure()) return;
+      const scope = guard ?? client.getRoom(roomId);
+      if (!scope) return;
+      const queue = imports.get(scope) ?? { tail: Promise.resolve() };
+      imports.set(scope, queue);
+      queue.tail = queue.tail.then(async () => {
+        if (!current()) return;
+        const keys = await listSframeKeys(client, roomId, current);
+        const latest = keys.at(-1);
+        if (!latest || !current() || latest.eventId === queue.applied) return;
+        // A malformed event or a decryption from outside the live timeline
+        // must not reinstall an older key from that timeline.
+        if (!keys.some(key => key.eventId === event.getId())) return;
+        await events.onNewKey(roomId, latest.keyBytes, latest.keyIndex);
+        queue.applied = latest.eventId;
+      }).catch(() => { /* An SDK failure must not block later rotations. */ });
+      await queue.tail;
+    } catch { /* Keep the last verified key. Never log SDK errors or event content. */ }
   };
 
   client.on("RoomMember.membership" as any, membershipHandler);
   client.on("Room.timeline" as any, timelineHandler);
+  client.on("Event.decrypted" as any, timelineHandler);
+  client.on("Room.localEchoUpdated" as any, timelineHandler);
 
   return {
     unsubscribe() {
+      active = false;
       client.off("RoomMember.membership" as any, membershipHandler);
       client.off("Room.timeline" as any, timelineHandler);
+      client.off("Event.decrypted" as any, timelineHandler);
+      client.off("Room.localEchoUpdated" as any, timelineHandler);
     },
   };
 }

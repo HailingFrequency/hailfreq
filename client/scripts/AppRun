@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Desktop client: no injected Chromium options, no automatic sandbox bypass.
+set -euo pipefail
+ulimit -c 0
+if (( EUID == 0 || $# != 0 )); then
+  echo 'Run Hailfreq as a normal user without command-line options.' >&2
+  exit 2
+fi
+APPDIR=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+export APPDIR
+export PATH="${APPDIR}:${APPDIR}/usr/sbin${PATH:+:${PATH}}"
+export XDG_DATA_DIRS="${APPDIR}/usr/share/${XDG_DATA_DIRS:+:${XDG_DATA_DIRS}}:/usr/share/gnome:/usr/local/share/:/usr/share/"
+export LD_LIBRARY_PATH="${APPDIR}/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export GSETTINGS_SCHEMA_DIR="${APPDIR}/usr/share/glib-2.0/schemas${GSETTINGS_SCHEMA_DIR:+:${GSETTINGS_SCHEMA_DIR}}"
+exec "$APPDIR/hailfreq-client"

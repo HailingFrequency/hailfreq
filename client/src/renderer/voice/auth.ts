@@ -26,7 +26,14 @@ export async function fetchLiveKitToken(args: {
       }),
     });
     if (resp.status === 401) throw new VoiceJoinError("session");
-    if (resp.status === 403) throw new VoiceJoinError("denied");
+    if (resp.status === 403) {
+      // /token uses 403 both for joined_rooms checks and Connect policy.
+      // Treat only exact, known responses as evidence. Never echo the body.
+      const reason = (await resp.json().catch(() => null))?.error;
+      if (reason === "Matrix membership required") throw new VoiceJoinError("membership");
+      if (reason === "Voice access denied") throw new VoiceJoinError("policy");
+      throw new VoiceJoinError("denied");
+    }
     if (resp.status === 429) throw new VoiceJoinError("limited");
     if (!resp.ok) throw new VoiceJoinError("service");
     const data = await resp.json();

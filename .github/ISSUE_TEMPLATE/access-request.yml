@@ -1,31 +1,26 @@
 name: Test-server access request
-description: Request access to the Hailfreq test server.
+description: Ask to join the invite-only test server. Your request is public.
 title: "[access-request] "
-labels: ["access-request"]
 body:
   - type: markdown
     attributes:
       value: |
-        The test server is invite-only. Fill this out and the maintainer will reply with the
-        server URL + login instructions if access is granted.
+        **This request is public.** Anyone can see your GitHub username and any replies.
+        Posting here doesn't grant access. If you're invited, the maintainer shares the server
+        address and sign-in instructions privately.
 
-  - type: input
-    id: rsi-handle
-    attributes:
-      label: Your RSI handle (Star Citizen account name)
-      description: For CitizenID verification. Used to confirm you're a real SC player.
-      placeholder: e.g. Rocktato
-    validations:
-      required: true
+        Leave personal details, contact information, RSI handles and group names out of the title,
+        request and comments. Don't post server details, invitations, raw logs, screenshots,
+        passwords, tokens or recovery keys.
+
+        For a suspected vulnerability, [report it privately](https://github.com/HailingFrequency/hailfreq/blob/master/SECURITY.md) instead.
 
   - type: textarea
     id: who
     attributes:
-      label: Who are you?
-      description: Brief context. Are you in an SC org? How did you find Hailfreq? Anything else relevant.
-      placeholder: |
-        I'm in Anvil Aerospace Allies. Found Hailfreq via the SC subreddit. Want to test the
-        Star Citizen integration with a friend on weekend ops.
+      label: How would you use Hailfreq?
+      description: Describe the situation without naming people or groups.
+      placeholder: I'd like to talk to a friend on one net while listening for calls on another.
     validations:
       required: true
 
@@ -35,11 +30,11 @@ body:
       label: What do you most want to test?
       multiple: true
       options:
-        - Voice (PTT modes, priority ducking)
-        - Star Citizen integration (Game.log ship-nets)
-        - Screen sharing
-        - Net bridges (you need to be in an SC org with allied-org coordination needs)
-        - Multi-server (you're a member of multiple SC orgs)
+        - Voice (push-to-talk and net priority)
+        - Star Citizen integration (ship nets from Game.log)
+        - Screen sharing in the original net panel
+        - Net bridges (for Star Citizen groups coordinating with allies)
+        - Multiple servers (for members of several Star Citizen groups)
         - General use
     validations:
       required: true
@@ -47,13 +42,21 @@ body:
   - type: input
     id: platform
     attributes:
-      label: OS
-      placeholder: e.g. Linux X11 (Fedora 41), Windows 11
+      label: Operating system
+      placeholder: Windows 11 or Linux (X11 or Wayland)
     validations:
       required: true
 
   - type: textarea
     id: extra
     attributes:
-      label: Anything else?
-      description: Optional. Any specific feature you want to stress-test, or specific bugs you've seen.
+      label: Anything else you'd like to try?
+      description: A short example is enough. Leave this blank if you've covered it above.
+
+  - type: checkboxes
+    id: rsi-handle
+    attributes:
+      label: Before you post
+      options:
+        - label: I've left my RSI handle, other account IDs and contact details out of this public request.
+          required: true

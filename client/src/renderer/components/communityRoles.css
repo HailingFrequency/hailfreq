@@ -1,15 +1,15 @@
 .rk-panel {
-  --rk-line: #29394e;
-  --rk-accent: #79deff;
-  --rk-mute: #a4b5cd;
+  --rk-line: var(--skin-line, #29394e);
+  --rk-accent: var(--skin-accent, #79deff);
+  --rk-mute: var(--skin-sub, #a4b5cd);
   width: min(930px, calc(100vw - 32px));
   height: min(710px, calc(100dvh - 30px));
   max-width: 100vw;
   max-height: 100dvh;
   margin: auto;
-  background: #101b2b;
-  color: #edf4ff;
-  border: 1px solid #354c68;
+  background: var(--skin-panel, #101b2b);
+  color: var(--skin-text, #edf4ff);
+  border: 1px solid var(--skin-line, #354c68);
   border-radius: 16px;
   box-shadow: 0 24px 92px #0009;
   padding: 0;
@@ -25,7 +25,7 @@
   flex-direction: column;
 }
 .rk-panel::backdrop {
-  background: #020711c9;
+  background: var(--skin-backdrop, #020711c9);
 }
 .rk-panel * {
   min-width: 0;
@@ -41,8 +41,8 @@
   font-weight: 600;
   line-height: 1.25;
   border-radius: 7px;
-  border: 1px solid #3a506b;
-  background: #1a2a40;
+  border: 1px solid var(--skin-line, #3a506b);
+  background: var(--skin-field, #1a2a40);
   padding: 9px 12px;
   cursor: pointer;
 }
@@ -59,8 +59,8 @@
   outline-offset: 2px;
 }
 .rk-panel button.rk-primary {
-  background: #74ddff;
-  color: #042133;
+  background: var(--skin-accent, #74ddff);
+  color: var(--skin-ink, #042133);
   border-color: transparent;
 }
 .rk-panel button.rk-danger {
@@ -132,7 +132,7 @@
 .rk-title,
 .rk-strip {
   padding: 18px 25px;
-  background: #0b1626;
+  background: var(--skin-bg, #0b1626);
 }
 .rk-title small {
   margin-bottom: 6px;
@@ -153,7 +153,7 @@
   border: 0;
   padding: 12px 0;
   border-radius: 0;
-  color: #96acc9;
+  color: var(--skin-sub, #96acc9);
   border-bottom: 2px solid transparent;
 }
 .rk-strip nav button[aria-current] {
@@ -206,16 +206,84 @@
 .rk-ownership {
   max-width: 640px;
 }
-.rk-ownership select {
+.rk-ownership select,
+.rk-classification select,
+.rk-level select {
   display: block;
   width: 100%;
   margin-top: 6px;
   padding: 10px;
-  border: 1px solid #3b506a;
+  border: 1px solid var(--skin-line, #3b506a);
   border-radius: 7px;
-  background: #0b1523;
+  background: var(--skin-bg, #0b1523);
   color: inherit;
   font: inherit;
+}
+.rk-prompt p {
+  white-space: pre-line;
+  line-height: 1.7;
+}
+.rk-assignment {
+  overflow: visible;
+}
+.rk-assignment h3 + p,
+.rk-assignment section > .rk-picks {
+  margin-top: 8px;
+}
+.rk-assignment .rk-bottom {
+  margin-top: 0;
+  bottom: 0;
+  padding-block: 12px;
+}
+.rk-assignment .rk-bottom small {
+  margin-right: auto;
+}
+.rk-level {
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  align-items: center;
+  gap: 12px 24px;
+}
+.rk-level p {
+  grid-column: 1 / -1;
+}
+.rk-level bdi,
+.rk-person .rk-rank {
+  font-weight: 600;
+  color: var(--rk-accent);
+}
+.rk-person .rk-rank {
+  margin-block: 4px;
+}
+.rk-classification label,
+.rk-level label {
+  font-weight: 600;
+}
+.rk-classification small {
+  font-weight: 400;
+  margin: 4px 0 0 24px;
+}
+.rk-classification [role="alert"] {
+  border-left: 3px solid var(--rk-accent);
+  padding-inline-start: 10px;
+  color: inherit;
+}
+.rk-order-row small {
+  font-weight: 400;
+  margin-top: 3px;
+}
+.rk-picks label:has(:enabled) {
+  cursor: pointer;
+}
+.rk-picks label:has(:enabled):hover,
+.rk-picks label:has(:focus-visible),
+.rk-picks label:has(:checked:enabled) {
+  border-color: var(--rk-accent);
+}
+.rk-picks label:has(:checked:enabled) {
+  background: var(--skin-soft, #16354a);
+}
+.rk-picks label:has(:disabled) {
+  color: var(--rk-mute);
 }
 .rk-welcome {
   margin-top: 5%;
@@ -238,7 +306,7 @@
 .rk-order {
   padding: 20px 14px;
   border-right: 1px solid var(--rk-line);
-  background: #0d1827;
+  background: var(--skin-bg, #0d1827);
 }
 .rk-order p {
   margin: 10px 0 18px;
@@ -252,8 +320,8 @@
   border: 1px solid transparent;
 }
 .rk-order-row[data-current="true"] {
-  background: #16354a;
-  border-color: #296482;
+  background: var(--skin-soft, #16354a);
+  border-color: var(--skin-accent, #296482);
 }
 .rk-order-row button {
   background: none;
@@ -284,11 +352,11 @@
 .rk-chip {
   border-radius: 999px;
   padding: 5px 10px;
-  background: #1a2a40;
+  background: var(--skin-field, #1a2a40);
   max-width: 100%;
   font-size: 13px;
   gap: 6px;
-  border: 1px solid #304359;
+  border: 1px solid var(--skin-line, #304359);
 }
 .rk-sub {
   flex-wrap: wrap;
@@ -307,9 +375,9 @@
   gap: 9px;
 }
 .rk-access {
-  border: 1px solid #35617a;
+  border: 1px solid var(--skin-line, #35617a);
   border-radius: 12px;
-  background: #102638;
+  background: var(--skin-soft, #102638);
   padding: 14px;
 }
 .rk-access strong {
@@ -326,13 +394,13 @@
 .rk-picks label,
 .rk-permission {
   padding: 10px 12px;
-  background: #0b1523;
+  background: var(--skin-bg, #0b1523);
   border: 1px solid var(--rk-line);
   border-radius: 8px;
 }
 .rk-facts span {
   font-size: 13px;
-  color: #879ab4;
+  color: var(--skin-sub, #879ab4);
 }
 .rk-facts span[data-on="true"] {
   color: #91efd0;
@@ -345,13 +413,13 @@
 .rk-panel input:not([type]) {
   width: 100%;
   padding: 10px 12px;
-  background: #0b1523;
-  border: 1px solid #3b506a;
+  background: var(--skin-bg, #0b1523);
+  border: 1px solid var(--skin-line, #3b506a);
   border-radius: 7px;
   margin-top: 5px;
 }
 .rk-panel input[type="checkbox"] {
-  accent-color: #79deff;
+  accent-color: var(--skin-accent, #79deff);
   vertical-align: middle;
   width: 16px;
   height: 16px;
@@ -365,7 +433,7 @@
 }
 .rk-panel .rk-color {
   border-radius: 50%;
-  border: 2px solid #101b2b;
+  border: 2px solid var(--skin-panel, #101b2b);
   width: 26px;
   height: 26px;
   padding: 0;
@@ -395,7 +463,7 @@
   position: sticky;
   bottom: -1px;
   padding: 12px 0 6px;
-  background: #101b2b;
+  background: var(--skin-panel, #101b2b);
   border-top: 1px solid var(--rk-line);
   margin-top: 12px;
   justify-content: flex-end;
@@ -418,7 +486,7 @@
   margin-top: 6px;
 }
 .rk-wide article p {
-  color: #d7e4f5;
+  color: var(--skin-text, #d7e4f5);
   margin: 4px 0;
 }
 .rk-panel .rk-sub > input:not([type]) {
@@ -498,13 +566,13 @@
   justify-content: space-between;
   gap: 10px;
   padding: 12px 24px;
-  background: #0b1626;
+  background: var(--skin-bg, #0b1626);
 }
 .sm-head {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: #79deff;
+  color: var(--skin-accent, #79deff);
   font-weight: 700;
 }
 .sm-list {
@@ -527,7 +595,7 @@
 .sm-list .sm-avatar {
   display: grid;
   place-items: center;
-  background: #192d46;
+  background: var(--skin-field, #192d46);
   border: 2px solid;
   border-radius: 50%;
   height: 36px;
@@ -535,7 +603,7 @@
 }
 .sm-list li em {
   margin-left: 7px;
-  color: #79deff;
+  color: var(--skin-accent, #79deff);
   font-size: 11px;
   font-style: normal;
 }

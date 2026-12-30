@@ -14,12 +14,24 @@ test("Matrix invitations are visible before selecting an operation", () => {
   const client = {
     getUserId: () => "@pilot:test",
     getRooms: () =>
-      ["invite", "join"].map((status) => ({
-        roomId: "!" + status + ":test",
-        name: status,
-        getMyMembership: () => status,
-        currentState: { getStateEvents: () => ({ getSender: () => "@lead:test" }) },
-      })),
+      ["invite", "space", "join", "direct", "flag", "unsynced", "missing"].map((name) => {
+        const membership = name === "join" ? "join" : "invite";
+        const type = name === "space" ? "m.space" : name === "direct" ? "org.hailfreq.direct" : undefined;
+        return {
+          roomId: "!" + name + ":test",
+          name,
+          getMyMembership: () => membership,
+          isSpaceRoom: () => type === "m.space",
+          currentState: { getStateEvents: (event: string, key: string) => {
+            const content = event === "m.room.create" && name !== "unsynced"
+              ? { room_version: "12", type }
+              : event === "m.room.member" && key === "@pilot:test" && name !== "missing"
+                ? { membership, is_direct: name === "flag" }
+                : null;
+            return content && { event: { content }, getContent: () => content, getSender: () => "@lead:test" };
+          } },
+        };
+      }),
   };
   const html = renderToStaticMarkup(
     createElement(StationInvites, { client: client as any }),
@@ -27,7 +39,9 @@ test("Matrix invitations are visible before selecting an operation", () => {
   expect(html).toContain("Accept invite");
   expect(html).toContain("@lead:test");
   expect(html).toContain("!invite:test");
-  expect(html).not.toContain("!join:test");
+  expect(html).toContain("!space:test");
+  for (const name of ["join", "direct", "flag", "unsynced", "missing"])
+    expect(html.includes(`!${name}:test`)).toBe(false);
 });
 
 test("ship station starts disconnected with no talk control and commander-only assignment controls", () => {

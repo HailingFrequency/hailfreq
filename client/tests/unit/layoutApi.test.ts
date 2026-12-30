@@ -21,6 +21,69 @@ const state = {
   categories: [category],
 };
 afterEach(() => vi.unstubAllGlobals());
+it("retains the confirmed private room ID when linking fails without accepting a mismatched confirmation", async () => {
+  const body = {
+    action: "layoutCreate" as const,
+    revision: 4,
+    kind: "text" as const,
+    name: "Flight",
+    parentId: category.id,
+  };
+  const reply = {
+    actor: state.actor,
+    revision: 4,
+    parentId: category.id,
+    roomId: "!flight:test",
+  };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(reply, { status: 503 }))
+    .mockResolvedValueOnce(
+      Response.json({ ...reply, revision: 3 }, { status: 503 }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  await expect(registration(server, body)).rejects.toMatchObject({
+    status: 503,
+    partialRoom: reply,
+  });
+  await expect(registration(server, body)).rejects.not.toHaveProperty(
+    "partialRoom.roomId",
+  );
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+it("requires an authenticated layoutCreate and validates its confirmation", async () => {
+  const body = {
+    action: "layoutCreate" as const,
+    revision: 4,
+    kind: "text" as const,
+    name: "Flight",
+    parentId: category.id,
+  };
+  const reply = {
+    actor: state.actor,
+    revision: 4,
+    parentId: category.id,
+    roomId: "!flight:test",
+  };
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(reply));
+  vi.stubGlobal("fetch", fetch);
+  await expect(registration({ url: server.url }, body)).rejects.toThrow(
+    /sign in/i,
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await registration(server, body)).toEqual(reply);
+  expect(fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer exercise");
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(body);
+  for (const bad of [
+    { actor: null },
+    { revision: "4" },
+    { parentId: "abc" },
+    { roomId: "invalid" },
+  ]) {
+    fetch.mockResolvedValueOnce(Response.json({ ...reply, ...bad }));
+    await expect(registration(server, body)).rejects.toThrow(/unexpected/i);
+  }
+});
 it("requires auth and validates layout reads, edits, and inspections", async () => {
   const fetch = vi
     .fn()
@@ -56,6 +119,8 @@ it("requires auth and validates layout reads, edits, and inspections", async () 
 });
 it("rejects ambiguous, malformed or overexposed channel data", async () => {
   for (const delta of [
+    { importRooms: "yes" },
+    { importRooms: true, owner: false, categories: [] },
     { revision: -1 },
     { owner: false },
     { categories: [category, category] },

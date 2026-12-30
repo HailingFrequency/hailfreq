@@ -17,10 +17,18 @@ function engine() {
     disconnect: vi.fn(async () => {}),
   };
   const gain = { disconnect() {} };
-  const room = () => ({ connection, duckGain: gain, volumeGain: gain, trackNodes: new Map() });
+  const room = () => ({ connection, duckGain: gain, volumeGain: gain, trackNodes: new Map(), activeSpeakers: new Set<string>() });
   const nets = new Map([["!voice", room()], ["!listen", room()]]);
   const e = Object.assign(Object.create(VoiceEngine.prototype), {
     nets, joining: 0, duckHangoverTimers: new Map(),
+    client: {
+      getAccessToken: () => "fixture",
+      getRoom: (roomId: string) => ({
+        roomId, getMyMembership: () => "join",
+        currentState: { getStateEvents: (type: string) => type === "m.room.encryption"
+          ? { getContent: () => ({ algorithm: "m.megolm.v1.aes-sha2" }) } : null },
+      }),
+    },
     audioCtx: {
       createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
       createAnalyser: () => ({ disconnect() {} }),
@@ -135,4 +143,35 @@ it("release while publishing immediately stops the outbound track", async () => 
   await Promise.all([pending, stop]);
   expect(connection.stopMicPublishing).toHaveBeenCalled();
   expect(e.getActivePttNet()).toBeFalsy();
+});
+it("reports keying, publish failure and release independently of the PTT gesture", async () => {
+  const { e, getUserMedia, connection } = engine();
+  const meter = e.transmission;
+  const change = vi.fn();
+  expect(meter?.snapshot()).toBeNull();
+  const stop = meter.subscribe(change);
+  expect(getUserMedia).not.toHaveBeenCalled();
+  connection.startMicPublishing.mockRejectedValueOnce(Error("failed"));
+  const pending = e.startPtt("!voice");
+  expect(meter.snapshot()).toMatchObject({room:"!voice", phase:"starting"});
+  await expect(pending).rejects.toThrow();
+  expect(meter.snapshot()).toMatchObject({room:"!voice", phase:"failed"});
+  await e.startPtt("!voice");
+  expect(meter.snapshot()?.phase).not.toBe("failed");
+  await e.stopPtt();
+  expect(meter.snapshot()).toBeNull();
+  expect(change).toHaveBeenCalled();
+  stop();
+});
+
+it("flags a press on a missing Talk connection without opening the microphone", async () => {
+  const { e, getUserMedia, nets } = engine();
+  nets.delete("!voice");
+  await expect(e.startPtt("!voice")).rejects.toThrow(/not monitoring/);
+  expect(e.transmission.snapshot()).toMatchObject({
+    room: "!voice", phase: "failed", packets: false, signal: false,
+  });
+  expect(getUserMedia).not.toHaveBeenCalled();
+  await e.stopPtt();
+  expect(e.transmission.snapshot()).toBeNull();
 });

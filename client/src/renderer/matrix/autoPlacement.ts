@@ -1,6 +1,7 @@
 import type { MatrixClient, MatrixEvent } from "matrix-js-sdk";
-import { getRoster } from "./operations";
-import { OPERATION_EVENT } from "./operations";
+import { getRoster, OPERATION_EVENT, ROSTER_EVENT } from "./operations";
+import { CHANNEL_TYPE_EVENT } from "./channels";
+import { hasCircuitCreation, validRoomId } from "./stationSetup";
 import type { Roster } from "./operationTypes";
 
 // ---------------------------------------------------------------------------
@@ -27,6 +28,29 @@ export function channelsForUser(roster: Roster, userId: string): string[] {
 // placeUserInOperation
 // ---------------------------------------------------------------------------
 
+// A roster ID alone is not permission to accept an invitation. Recheck the
+// active legacy assignment after any previous join awaited a server response.
+function legacyAssignment(
+  client: MatrixClient,
+  operationId: string,
+  userId: string,
+  channelId: string,
+) {
+  const op = client.getRoom(operationId);
+  if (client.getUserId() !== userId || !op?.isSpaceRoom() || op.getMyMembership() !== "join")
+    return false;
+  const meta = op.currentState.getStateEvents(OPERATION_EVENT, "");
+  const current = meta?.getContent();
+  return (
+    current?.state === "active" &&
+    current.organizationId === undefined &&
+    !!current.commanderId &&
+    meta?.getSender() === current.commanderId &&
+    op.currentState.getStateEvents(ROSTER_EVENT, "")?.getSender() === current.commanderId &&
+    channelsForUser(getRoster(client, operationId), userId).includes(channelId)
+  );
+}
+
 /**
  * Read the roster for `operationId`, compute the channels assigned/joined for
  * `userId`, and attempt to join each one the user is not already in.
@@ -46,16 +70,26 @@ export async function placeUserInOperation(
   const failed: string[] = [];
 
   for (const channelId of channels) {
-    const room = (client as any).getRoom(channelId);
-    const alreadyJoined =
-      room != null &&
-      typeof room.getMyMembership === "function" &&
-      room.getMyMembership() === "join";
-
-    if (alreadyJoined) continue;
-
     try {
-      await (client as any).joinRoom(channelId);
+      const room = client.getRoom(channelId);
+      const membership = room?.getMyMembership?.();
+      if (membership === "join") continue;
+      const member = room?.currentState?.getStateEvents("m.room.member", userId)?.getContent();
+      if (
+        !room ||
+        room.roomId !== channelId ||
+        !validRoomId(channelId) ||
+        (membership !== "invite" && membership !== "leave") ||
+        member?.membership !== membership ||
+        (member.is_direct !== undefined && member.is_direct !== false) ||
+        !hasCircuitCreation(room) ||
+        room.currentState.getStateEvents(CHANNEL_TYPE_EVENT, "")?.getContent().value !== "voice" ||
+        !legacyAssignment(client, operationId, userId, channelId)
+      ) {
+        failed.push(channelId);
+        continue;
+      }
+      await client.joinRoom(channelId);
       joined.push(channelId);
     } catch (err) {
       console.error(

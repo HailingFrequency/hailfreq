@@ -11,6 +11,9 @@ import {
 } from "../matrix/layoutTypes";
 import {
   baseline,
+  channelRole,
+  checkedRequirements,
+  moderationRole,
   decision,
   elevated,
   isStale,
@@ -18,15 +21,20 @@ import {
   previewChanges,
   previewServer,
   type PreviewRoom,
+  restrictView,
+  reviewedCategories,
   setRule,
   setSync,
+  viewOverrides,
   title,
 } from "../matrix/layoutEdit";
+import { ViewAccess } from "./ViewAccess";
 import "./layoutEditor.css";
 
 type Props = {
   state: LayoutState;
   roles: RoleState;
+  roleSidebar?: boolean;
   save: (categories: Category[]) => Promise<void>;
   inspect: (roomId: string, subject: string) => Promise<Inspection>;
   dirty: (value: boolean) => void;
@@ -34,13 +42,15 @@ type Props = {
 type Draft = { base: LayoutState; directory: RoleState; categories: Category[]; changes: string[] };
 const everyone = "@everyone";
 
-function Order({
+export function Order({
   categories,
   selected,
   choose,
   change,
   locked,
+  archived,
 }: {
+  archived?:string[];
   categories: Category[];
   selected: string;
   choose: (id: string) => void;
@@ -133,7 +143,7 @@ function Order({
           }}
         >
           <bdi>{name}</bdi>
-          {!category && !item.synced && <small>Independent</small>}
+          {!category && (archived?.includes(id)? <small>Archived</small> : !item.synced && <small>Independent</small>)}
         </button>
         <button
           type="button"
@@ -181,7 +191,9 @@ function Conflicts({ room }: { room: PreviewRoom }) {
     const conflict = room.conflicts[right];
     if (!conflict) return null;
     const winner = room.reasons[right];
-    const why = winner.startsWith("Member: ")
+    const why = right === "view" && /^(Minimum membership:|Requires |Invalid View)/.test(winner)
+      ? "View requirements apply even after a role or member allow."
+      : winner.startsWith("Member: ")
       ? "Member overrides apply last."
       : room.rights[right]
         ? "Role allows override role denies and @everyone."
@@ -204,15 +216,32 @@ function Conflicts({ room }: { room: PreviewRoom }) {
   });
 }
 
-function ServerPreview({
+export function IndependentAccess({ roleSidebar }: { roleSidebar?: boolean }) {
+  return roleSidebar === true ? (
+    <p>Independent channels require both category and channel View, even for existing members.
+      Losing category View can remove them from those channels.</p>
+  ) : (
+    <p className="le-warning">
+      <strong>Category View enforcement not confirmed.</strong> On older servers, members may
+      keep chat or voice access in independent channels even when the category is hidden.
+      Deny View on each independent channel to restrict access.
+    </p>
+  );
+}
+
+export function ServerPreview({
   rows,
   subject,
   revision,
+  draft = false,
+  roleSidebar,
   close,
 }: {
   rows: PreviewRoom[];
   subject: string;
   revision: number;
+  draft?: boolean;
+  roleSidebar?: boolean;
   close: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -220,26 +249,36 @@ function ServerPreview({
     heading.current?.focus();
   }, []);
   const visible = rows.filter((row) => row.visible).length;
+  const listed = rows.filter((row) => row.discovery === "Discoverable").length;
+  const privateRooms = rows.filter((row) => row.discovery === "Invite-only").length;
   return (
     <section className="le-server" aria-label="Server preview">
       <h3 tabIndex={-1} ref={heading}>
-        Server preview · <bdi>{subject}</bdi>
+        {draft ? "Draft preview" : "Server preview"} · <bdi>{subject}</bdi>
       </h3>
       <p>
-        Read-only simulation of saved revision {revision}. No impersonation or changes. Drafts are
-        excluded. Matrix membership and power levels are separate and aren’t checked here.
+        {draft ? `Draft permissions with saved listings from revision ${revision}.` :
+          `Saved revision ${revision}. Drafts are excluded.`}{" "}
+        Read-only simulation. Matrix membership and power levels aren’t checked.
       </p>
       <p>
-        This shows managed categories and channels in the sidebar. A hidden category hides its
-        channels even when their own View rule allows access.
+        Discoverable means a roster member can find a listed room and choose Join. Invite-only
+        means View is allowed but the room is not listed. Hidden refers to discovery, not a check
+        of existing access. Archived rooms stay hidden until restored.
       </p>
+      <IndependentAccess roleSidebar={roleSidebar} />
       <h4>
-        {visible} visible · {rows.length - visible} hidden
+        {listed + privateRooms === visible && (
+          <>{listed} discoverable · {privateRooms} invite-only · {rows.length - visible} hidden<br /></>
+        )}
+        View &amp; archive: {visible} visible · {rows.length - visible} hidden
       </h4>
       <ul>
         {rows.map((row) => (
-          <li key={row.id} data-kind={row.kind}>
-            <strong data-visible={row.visible}>{row.visible ? "Visible" : "Hidden"}</strong>{" "}
+          <li key={row.id} data-kind={row.kind} data-discovery={row.discovery}>
+            <strong data-visible={row.visible}>
+              {row.archived ? "Hidden · Archived" : row.discovery}
+            </strong>{" "}
             {title(row.kind)} · <bdi>{row.name}</bdi>
             <small>
               <bdi>{row.id}</bdi>
@@ -268,29 +307,39 @@ function ServerPreview({
 // room, subject or revision can never populate the current results.
 function Inspector({
   room,
+  categoryId,
   subject,
   label,
   state,
+  draft,
   roles,
+  roleSidebar,
   inspect,
 }: {
   room: string;
+  categoryId: string;
   subject: string;
   label: string;
   state: LayoutState;
+  draft?: Category[];
   roles: RoleState;
+  roleSidebar?: boolean;
   inspect: Props["inspect"];
 }) {
   const [result, setResult] = useState<Inspection | "pending" | "failed" | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"saved" | "draft" | null>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const draftToggle = useRef<HTMLButtonElement>(null);
   const previewId = useId();
-  const requested = open || (result !== null && typeof result === "object");
+  const savedRows = useMemo(() => previewServer(state, roles, subject), [state, roles, subject]);
   const rows = useMemo(
-    () => (requested ? previewServer(state, roles, subject) : null),
-    [requested, state, roles, subject],
+    () => draft ? previewServer({ ...state, categories: draft }, roles, subject) : savedRows,
+    [draft, state, roles, subject, savedRows],
   );
-  const saved = rows?.find((row) => row.id === room);
+  const saved = savedRows?.find((row) => row.id === room);
+  const current = rows?.find((row) => row.id === room);
+  const parent = rows?.find((row) => row.id === categoryId);
+  const previewRows = open === "draft" ? rows : savedRows;
   // Inspection is authoritative and can be newer than the local snapshot.
   const matches =
     saved &&
@@ -300,7 +349,7 @@ function Inspector({
       (key) => saved.rights[key] === result.rights[key] && saved.reasons[key] === result.reasons[key],
     );
   async function query() {
-    setOpen(false);
+    setOpen(null);
     setResult("pending");
     try {
       setResult(await inspect(room, subject));
@@ -310,28 +359,56 @@ function Inspector({
   }
   return (
     <div className="le-inspection">
+      {current && parent && (
+        <div className="le-outcome" aria-live="polite" data-discovery={current.discovery}>
+          <strong>
+            {draft ? "Draft" : "Saved"} · {current.discovery}
+            {current.archived ? " · Archived" : current.discovery === "Hidden" && " from discovery"}
+          </strong>
+          {roles.roles.some((r) => r.id === subject) && (
+            <small>One role only. Choose a member to include all their roles and overrides.</small>
+          )}
+          <p>Category View: {decision(parent.rights.view)} · <bdi>{parent.reasons.view}</bdi></p>
+          {current !== parent && (
+            <p>Channel View: {decision(current.rights.view)} · <bdi>{current.reasons.view}</bdi></p>
+          )}
+        </div>
+      )}
+      {draft && (
+        <button
+          type="button"
+          ref={draftToggle}
+          aria-expanded={open === "draft"}
+          aria-controls={open === "draft" ? previewId : undefined}
+          onClick={() => setOpen(open === "draft" ? null : "draft")}
+        >
+          Preview draft as <bdi>{label}</bdi>
+        </button>
+      )}
       <button type="button" disabled={result === "pending"} onClick={query}>
         {result === "pending" ? "Checking saved access…" : "Inspect saved access"}
       </button>
       <button
         type="button"
         ref={toggle}
-        aria-expanded={open}
-        aria-controls={open ? previewId : undefined}
-        onClick={() => setOpen(!open)}
+        aria-expanded={open === "saved"}
+        aria-controls={open === "saved" ? previewId : undefined}
+        onClick={() => setOpen(open === "saved" ? null : "saved")}
       >
         Preview server as <bdi>{label}</bdi>
       </button>
       {open && (
         <div id={previewId} className="le-preview-panel">
-          {rows ? (
+          {previewRows ? (
             <ServerPreview
-              rows={rows}
+              rows={previewRows}
+              draft={open === "draft"}
+              roleSidebar={roleSidebar}
               subject={label}
               revision={state.revision}
               close={() => {
-                setOpen(false);
-                toggle.current?.focus();
+                setOpen(null);
+                (open === "draft" ? draftToggle : toggle).current?.focus();
               }}
             />
           ) : (
@@ -353,7 +430,7 @@ function Inspector({
                 Local revision {state.revision} · <bdi>{saved.source}</bdi>
               </p>
               {saved.hiddenBy && (
-                <p>Not listed in the sidebar: <bdi>{saved.hiddenBy}</bdi> is hidden.</p>
+                <p>Hidden from discovery: <bdi>{saved.hiddenBy}</bdi> is hidden.</p>
               )}
               <Conflicts room={saved} />
             </>
@@ -428,9 +505,9 @@ function RuleGrid({
   );
 }
 
-export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
+export function LayoutEditor({ state, roles, roleSidebar, save, inspect, dirty }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [selected, choose] = useState("");
+  const [selected, choose] = useState(state.categories[0]?.id ?? "");
   const [who, selectSubject] = useState(everyone);
   const [review, setReview] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -443,11 +520,20 @@ export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
   }, [review]);
 
   const categories = draft?.categories ?? state.categories;
+  const incompatible = useMemo(() => state.categories.some(c =>
+    [c, ...c.channels].some(r => !checkedRequirements(r.rules, roles)),
+  ), [state.categories, roles]);
   const category =
     categories.find((c) => c.id === selected || c.channels.some((ch) => ch.id === selected)) ??
     categories[0];
   const channel = category?.channels.find((c) => c.id === selected);
   const room = channel ?? category;
+  // A refresh can remove the selection without a click. Pin its replacement too.
+  const resolved = room?.id ?? "";
+  if (selected !== resolved) {
+    choose(resolved);
+    selectSubject(everyone);
+  }
   if (!room)
     return (
       <div className="le-editor">
@@ -455,23 +541,34 @@ export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
       </div>
     );
   const stale =
-    state.revision === conflict || (!!draft && isStale(draft.base, draft.directory, state, roles));
+    incompatible || state.revision === conflict || state.revision !== roles.revision ||
+    isStale(draft?.base ?? state, draft?.directory ?? roles, state, roles);
   const locked = stale || saving;
   const directory = draft?.directory ?? roles;
   const labels = new Map([[everyone, everyone]]);
-  for (const role of directory.roles) {
-    if (![everyone,'Guest','Member','Recruit'].includes(role.id))
-      labels.set(role.id, role.id === role.name ? role.name : `${role.name} (${role.id})`);
+  const customRoles = directory.roles.filter(channelRole);
+  for (const role of customRoles) {
+    labels.set(role.id, role.id === role.name ? role.name : `${role.name} (${role.id})`);
   }
   for (const member of directory.members) labels.set(member.account, member.account);
   const subject = labels.has(who) ? who : everyone;
   const privileged =
     subject !== everyone &&
     (directory.members.some((m) => m.account === subject) ||
-      directory.roles.some((r) => r.id === subject && r.permissions.length > 0));
+      directory.roles.some((r) => r.id === subject && moderationRole(r)));
   const rules = channel?.synced ? category.rules : room.rules;
+  const original = draft?.base.categories.find(c => c.id === category.id);
+  const savedChannel = original?.channels.find(c => c.id === channel?.id);
+  const editingAccess = !!original && (
+    JSON.stringify(category.rules) !== JSON.stringify(original.rules) ||
+    channel?.synced !== savedChannel?.synced ||
+    JSON.stringify(channel?.rules) !== JSON.stringify(savedChannel?.rules)
+  );
+  const role = customRoles.find((r) => r.id === subject);
+  const preset = restrictView(rules, directory, subject);
+  const overrides = viewOverrides(rules, labels);
   const unknown = Object.entries(rules).flatMap(([id, rights]) =>
-    Object.entries(rights)
+    id.startsWith("!") ? [] : Object.entries(rights)
       .filter(([key]) => !labels.has(id) || !Object.hasOwn(baseline, key))
       .map(([key, value]) => `${id} · ${key}: ${decision(value)}`),
   );
@@ -497,9 +594,8 @@ export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
       ),
     );
   }
-  function editRule(id: string, right: ChannelRight, value: boolean | undefined) {
-    if (channel?.synced) return;
-    const next = setRule(rules, id, right, value);
+  function replaceRules(next: Rules) {
+    if (channel?.synced || next === rules) return;
     if (channel) replaceChannel({ ...channel, rules: next });
     else change(categories.map((c) => (c === category ? { ...c, rules: next } : c)));
   }
@@ -508,7 +604,7 @@ export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
     setSaving(true);
     setError("");
     try {
-      await save(draft.categories);
+      await save(reviewedCategories(draft.base.categories, draft.categories));
       update(null);
     } catch (cause) {
       // The parent blocks refresh while dirty. A server conflict can arrive
@@ -530,7 +626,8 @@ export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
     <div className="le-editor">
       {stale && !saving && (
         <p role="alert">
-          Layout or roles changed.{" "}
+          {incompatible ? "Cannot verify View requirements. Refresh roles and channels before editing." :
+            "Layout or roles changed."}{" "}
           {draft && "Your draft is preserved for review. Discard it to continue. "}
           {state.revision === conflict && "Refresh before editing again."}
         </p>
@@ -545,6 +642,9 @@ export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
             Losing View can evict members from a room. Restoring access does not rejoin them. Rules
             can only narrow Matrix permissions.
           </p>
+          {categories.some((c) => c.channels.some((ch) => !ch.synced)) && (
+            <IndependentAccess roleSidebar={roleSidebar} />
+          )}
           <ul>
             {draft.changes.map((line, i) => (
               <li key={i}>
@@ -558,7 +658,11 @@ export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
         <Order
           categories={categories}
           selected={room.id}
-          choose={choose}
+          archived={state.channelAccess?.archived}
+          choose={(id) => {
+            if (id !== room.id) selectSubject(everyone);
+            choose(id);
+          }}
           change={change}
           locked={locked}
         />
@@ -567,114 +671,148 @@ export function LayoutEditor({ state, roles, save, inspect, dirty }: Props) {
           <h3>
             <bdi>{room.name}</bdi>
           </h3>
-          <small>
-            <bdi>{room.id}</bdi>
-          </small>
-          {channel ? (
-            <div className="le-sync">
-              <p>
-                {channel.synced
-                  ? "Synced with the category. Make a copy to edit this channel alone."
-                  : "Independent rules replace the category’s. Syncing clears every channel override."}
-              </p>
-              <button
-                type="button"
-                disabled={locked}
-                onClick={() => replaceChannel(setSync(category, channel, !channel.synced))}
-              >
-                {channel.synced ? "Make independent copy" : "Sync with category"}
-              </button>
-            </div>
-          ) : (
-            <p>Changes apply to synced channels only.</p>
+          <ViewAccess state={state} roles={directory} category={category} channel={channel}
+            locked={locked} draft={editingAccess} change={replaceRules}
+            copy={() => channel && replaceChannel(setSync(category,channel,false))} />
+          {(channel ? !channel.synced : category.channels.some((ch) => !ch.synced)) && !roleSidebar && (
+            <IndependentAccess roleSidebar={roleSidebar} />
           )}
-          {!channel?.synced && (
-            <div className="le-sync">
-              <button
-                type="button"
-                disabled={locked || rules[everyone]?.view === false}
-                onClick={() => {
-                  selectSubject(everyone);
-                  editRule(everyone, "view", false);
-                }}
-              >
-                {rules[everyone]?.view === false ? "Private" : "Make private"}
-              </button>
-              <p>Deny View for @everyone. Role and member exceptions stay in place.</p>
-            </div>
-          )}
-          <p>
-            Rules can only restrict Matrix permissions. Allow never joins a room. Losing View can
-            evict members.
-          </p>
-          <div className="le-subject">
-            <label>
-              Role or member
-              <select
-                value={subject}
-                aria-label="Role or member"
-                onChange={(e) => selectSubject(e.target.value)}
-              >
-                <option value={everyone}>{everyone}</option>
-                <optgroup label="Roles">
-                  {directory.roles
-                    .filter((r) => labels.has(r.id) && r.id !== everyone)
-                    .map((r) => (
+          <details className="le-advanced">
+            <summary>Advanced permissions</summary>
+            <small>Room ID · <bdi>{room.id}</bdi></small>
+            <p>
+              {!state.channelAccess
+                ? "Listings require a server update. You can still edit View rules."
+                : state.channelAccess.archived.includes(room.id)
+                  ? "Archived. These rules apply after restoration."
+                  : state.channelAccess.published.includes(room.id)
+                    ? "Listed. Saving View rules immediately updates who can discover and join."
+                    : "Not listed. After saving permissions, optionally open Channels → List by permissions to review and publish."}
+            </p>
+            {channel ? (
+              <div className="le-sync">
+                <p>
+                  {channel.synced
+                    ? "Synced with the category. Make a copy to edit this channel alone."
+                    : "Independent rules. Discovery also requires category View. Syncing clears every channel override."}
+                </p>
+                {!channel.synced && <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => replaceChannel(setSync(category, channel, true))}
+                >
+                  Sync with category
+                </button>}
+              </div>
+            ) : (
+              <p>Synced channels inherit these rules.</p>
+            )}
+            {(channel ? !channel.synced : category.channels.some((ch) => !ch.synced)) && roleSidebar && (
+              <IndependentAccess roleSidebar={roleSidebar} />
+            )}
+            <h4>Inspect or edit overrides</h4>
+            <p>Selecting a role only changes the preview. Change a permission below to edit its rules.</p>
+            <details className="le-role-help" open={!customRoles.length}>
+              <summary>Need a custom role?</summary>
+              <p>Guest, Member and Recruit are invite labels, not channel permissions.</p>
+              <p>Server settings → Community roles → Create role. Name it, e.g. Pilots.
+                Leave Community permissions unchecked and choose Save role. Assign it under
+                Role assignments, then reopen Permissions.</p>
+            </details>
+            <div className="le-subject">
+              <label>
+                Role or member
+                <select
+                  value={subject}
+                  aria-label="Role or member"
+                  onChange={(e) => selectSubject(e.target.value)}
+                >
+                  <option value={everyone}>{everyone}</option>
+                  <optgroup label="Roles">
+                    {customRoles.map((r) => (
                       <option key={r.id} value={r.id}>
                         {labels.get(r.id)}
                       </option>
                     ))}
-                </optgroup>
-                <optgroup label="Members">
-                  {directory.members.map((m) => (
-                    <option key={m.account} value={m.account}>
-                      {m.account}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </label>
-            {!stale && (
-              <Inspector
-                key={JSON.stringify([
-                  room.id,
-                  subject,
-                  state.revision,
-                  roles.revision,
-                  state.actor,
-                ])}
-                room={room.id}
-                subject={subject}
-                label={labels.get(subject) ?? subject}
-                state={state}
-                roles={roles}
-                inspect={inspect}
-              />
+                  </optgroup>
+                  <optgroup label="Members">
+                    {directory.members.map((m) => (
+                      <option key={m.account} value={m.account}>
+                        {m.account}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </label>
+              {!channel?.synced && (
+                <>
+                  <button
+                    type="button"
+                    disabled={locked || preset === rules}
+                    onClick={() => replaceRules(preset)}
+                  >
+                    Restrict View to role
+                  </button>
+                  <p>
+                    {role ? (
+                      <>Deny View to @everyone and allow <bdi>{labels.get(role.id)}</bdi>.
+                        {preset === rules && " Both rules are set."}</>
+                    ) : "Choose a custom role to deny View to @everyone and allow that role."}{" "}
+                    Other overrides stay in place. Review before saving.
+                  </p>
+                </>
+              )}
+              {overrides && (
+                <p className="le-warning">View overrides: <bdi>{overrides}</bdi>. Role allows win over
+                  role denies. Member overrides apply last.</p>
+              )}
+              {!stale && (
+                <Inspector
+                  key={JSON.stringify([
+                    room.id,
+                    subject,
+                    state.revision,
+                    roles.revision,
+                    state.actor,
+                    !!draft,
+                  ])}
+                  room={room.id}
+                  categoryId={category.id}
+                  subject={subject}
+                  label={labels.get(subject) ?? subject}
+                  state={state}
+                  draft={draft?.categories}
+                  roles={roles}
+                  roleSidebar={roleSidebar}
+                  inspect={inspect}
+                />
+              )}
+            </div>
+            {unknown.length > 0 && (
+              <p className="le-warning">Unrecognized rules (read-only): {unknown.join("; ")}</p>
             )}
-          </div>
-          {unknown.length > 0 && (
-            <p className="le-warning">Unrecognized rules (read-only): {unknown.join("; ")}</p>
-          )}
-          <p>Inherit removes this override. Base shows the starting value, not effective access. Starter labels cannot grant channel rights; use a custom role.</p>
-          {!privileged && (
-            <p>
-              Only members and roles with server permissions can be allowed to moderate or manage
-              channels.
-            </p>
-          )}
-          <RuleGrid
-            privileged={privileged}
-            rules={rules}
-            subject={subject}
-            locked={locked || !!channel?.synced}
-            change={(right, value) => editRule(subject, right, value)}
-          />
+            <p>Inherit removes this override. Base shows the starting value, not effective access.
+              Allow never joins a room. Losing View can evict members.</p>
+            {!privileged && (
+              <p>
+                Only members and privileged {directory.roleKinds ? "membership or legacy " : ""}roles
+                can be allowed to moderate or manage channels.
+              </p>
+            )}
+            <RuleGrid
+              privileged={privileged}
+              rules={rules}
+              subject={subject}
+              locked={locked || !!channel?.synced}
+              change={(right, value) => replaceRules(setRule(rules, subject, right, value))}
+            />
+          </details>
         </section>
       </div>
       {error && <p role="alert">{error} Your draft is intact.</p>}
       <div className="le-actions">
         <small role="status">
-          {saving ? "Saving…" : draft ? "Unsaved changes" : `Saved revision ${state.revision}`}
+          {saving ? "Saving…" : draft ? "Unsaved changes" : `No unsaved changes · Revision ${state.revision}`}
         </small>
         {review ? (
           <>

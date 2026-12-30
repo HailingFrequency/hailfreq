@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
@@ -62,7 +62,68 @@ async function launch(name, restarting = false) {
   if (!restarting) await page.evaluate(id => localStorage.setItem('profile-test', id), name);
   assert.equal(await page.evaluate(() => localStorage.getItem('profile-test')), name);
   console.log(`${name}: pid=${child.pid} version=${version} ASAR and preload verified`);
-  return { name, page, profile, child };
+  // Use the same executable/profile as a shortcut launch, not another CDP page.
+  async function reopenFromTray() {
+    const marker = randomUUID();
+    await page.evaluate(id => { window.reopenMarker = id; }, marker);
+    // CDP emulates document visibility and Page.close destroys WebContents.
+    // Observe the native window via only the lab's private KWin session.
+    assert(Number.isSafeInteger(child.pid));
+    function kwin(path, iface, method, ...args) {
+      const rpc = spawnSync('busctl', ['--user', 'call', 'org.kde.KWin', path,
+        'org.kde.kwin.' + iface, method, ...args], { timeout: 3000, encoding: 'utf8' });
+      assert.equal(rpc.status, 0);
+      return rpc.stdout.trim();
+    }
+    async function mapped(close = false) {
+      const tag = 'org.hailfreq.Test' + randomUUID().replaceAll('-', '');
+      const script = `${home}/${tag}.js`;
+      writeFileSync(script, `
+        const windows = workspace.windowList().filter(w => w.pid == ${child.pid});
+        if (${close}) windows.forEach(w => w.closeWindow());
+        callDBus('org.kde.KWin', '/Scripting', 'org.kde.kwin.Scripting', 'unloadScript',
+          '${tag}' + (windows.length ? 'yes' : 'no'));
+      `);
+      for (const suffix of ['yes', 'no']) {
+        const flag = `${home}/${tag}${suffix}.js`;
+        writeFileSync(flag, '// flag');
+        assert.match(kwin('/Scripting','Scripting','loadScript','ss',flag,tag+suffix), /^i [0-9]+$/);
+      }
+      const id = kwin('/Scripting', 'Scripting', 'loadScript', 's', script);
+      assert.match(id, /^i [0-9]+$/);
+      kwin(`/Scripting/Script${id.slice(2)}`, 'Script', 'run');
+      for (let n = 0; n < 10; n++) {
+        await new Promise(resolve => setTimeout(resolve, 60));
+        for (const suffix of ['yes', 'no']) {
+          if (kwin('/Scripting','Scripting','isScriptLoaded','s',tag+suffix) === 'b false') return suffix === 'yes';
+        }
+      }
+      assert.fail('No compositor reply');
+    }
+    assert(await mapped(true));
+    async function waitMapped(expected) {
+      for (let i = 0; i < 15; i++) if (await mapped() === expected) return;
+      assert.fail('Unexpected native window visibility');
+    }
+    await waitMapped(false);
+    console.log('PASS: close left the original renderer hidden');
+    const next = spawn(child.spawnfile, child.spawnargs.slice(1), {
+      env: { ...process.env, HOME: home }, stdio: 'ignore',
+    });
+    children.push(next);
+    const [code, signal] = await Promise.race([
+      once(next, 'exit'),
+      new Promise(resolve => setTimeout(resolve, 5000, [null, 'timeout']).unref()),
+    ]);
+    if (signal || code !== 0) console.log('FAIL: shortcut did not hand off to the existing instance');
+    assert.equal(signal, null);
+    assert.equal(code, 0);
+    await waitMapped(true);
+    assert.equal(await page.evaluate(() => window.reopenMarker), marker);
+    assert.equal(child.exitCode, null);
+    console.log('PASS: same-profile shortcut restored the original renderer without reload');
+  }
+  return { name, page, profile, child, reopenFromTray };
 }
 
 try {
@@ -92,7 +153,8 @@ try {
     assert.deepEqual(errors, []);
     console.log('PASS: two packaged clients, real Matrix sessions and encrypted restart');
   } else await dummy(alpha, bravo);
-} catch {
+} catch (err) {
+  console.log(`FAIL: smoke line=${err.stack?.match(/smoke[.]mjs:(\d+)/)?.[1] ?? 0}`);
   console.log(`FAIL: packaged exercise, renderer errors=${errors.length}`);
   process.exitCode = 1;
 } finally {
@@ -100,6 +162,8 @@ try {
 }
 
 async function dummy(alpha, bravo) {
+  await alpha.reopenFromTray();
+  assert.equal(await alpha.page.getByLabel('Server URL').inputValue(), 'alpha.invalid');
   const serverId = randomUUID();
   const fixture = {
     userId: '@demo:example.invalid', deviceId: randomUUID(), homeserverUrl: 'https://example.invalid',
@@ -124,5 +188,15 @@ async function dummy(alpha, bravo) {
   assert(await empty(reopened.page));
   console.log('Keyring: packaged save, separate profile, cold restart and clear passed');
   assert.deepEqual(errors, []);
+  // A destroyed (not merely hidden) window must not strand a tray-only owner
+  // that prevents any subsequent launch from opening a window.
+  const exited = once(bravo.child, 'exit');
+  await bravo.page.close();
+  const [code] = await Promise.race([
+    exited, new Promise(resolve => setTimeout(resolve, 4000, [null]).unref()),
+  ]);
+  if (code !== 0) console.log('FAIL: destroyed main window left no usable session');
+  assert.equal(code, 0);
+  console.log('PASS: destroyed window released the profile');
   console.log('PASS: two packaged clients, isolated profiles, preload IPC and first-run UI');
 }

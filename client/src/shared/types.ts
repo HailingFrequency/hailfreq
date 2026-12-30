@@ -137,6 +137,8 @@ declare global {
         ...args: IpcChannels[K]["args"]
       ) => Promise<IpcChannels[K]["result"]>;
       onHotkey: (cb: (e: { id: string; accelerator: string }) => void) => () => void;
+      onVoiceSuspend: (cb: () => void) => () => void;
+      onLoungeKey: (cb: (event: import("./ipc").LoungeKeyEvent) => void) => () => void;
       onStationKey: (cb: (event: import("./ipc").StationKeyEvent) => void) => () => void;
       onHudClosed: (cb: (id: string) => void) => () => void;
       onNativeHotkey: (

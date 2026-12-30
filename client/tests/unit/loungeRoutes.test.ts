@@ -19,7 +19,7 @@ function setup() {
     micStream: { getTracks: () => [], getAudioTracks: () => [{ clone: () => track }] },
     async joinNet({ matrixRoomId }: { matrixRoomId: string }) {
       const gain = { disconnect() {} };
-      nets.set(matrixRoomId, { connection, duckGain: gain, volumeGain: gain, trackNodes: new Map() });
+      nets.set(matrixRoomId, { connection, duckGain: gain, volumeGain: gain, trackNodes: new Map(), activeSpeakers: new Set<string>() });
     },
   });
   const join = vi.spyOn(engine, "monitorNet");
@@ -44,8 +44,9 @@ it("joins muted, keeps independent listeners and promotes without reconnecting",
   await routes.talk("b", 3);
   expect(state()).toMatchObject({ primary: "b", listeners: ["c"], muted: true });
   expect(join.mock.calls).toEqual([
-    [{ matrixRoomId: "c", priority: 1 }], [{ matrixRoomId: "a", priority: 2 }],
-    [{ matrixRoomId: "b", priority: 3 }],
+    [{ matrixRoomId: "c", priority: 1, current: expect.any(Function) }],
+    [{ matrixRoomId: "a", priority: 2, current: expect.any(Function) }],
+    [{ matrixRoomId: "b", priority: 3, current: expect.any(Function) }],
   ]);
   expect(drop.mock.calls).toEqual([["a"]]);
   expect(start).not.toHaveBeenCalled();
@@ -218,7 +219,8 @@ it.each(["resolve", "reject"])("a late start %s after release cannot overwrite t
   join.mockRejectedValueOnce(new Error("private"));
   await routes.talk("b", 2);
   const message = state().error;
-  expect(message).toMatch(/invitation/i);
+  expect(message).toMatch(/try again/i);
+  expect(message).not.toMatch(/invitation/i);
   if (result === "reject") gate.reject(new Error("private"));
   else gate.resolve();
   await press;

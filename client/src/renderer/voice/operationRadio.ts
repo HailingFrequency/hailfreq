@@ -6,6 +6,7 @@ import {
 import type { Grant } from "./ShipRadio";
 import { generateSframeKey } from "./sframeKeys";
 import { authBaseUrlFromHomeserver } from "./auth";
+import { hasCircuitCreation } from "../matrix/stationSetup";
 
 export type Circuit = Grant & {
   kind: "crew" | "orders";
@@ -22,6 +23,15 @@ export interface Assignment {
   routes: Circuit[];
 }
 export const STATION_KEY = "org.hailfreq.station.key";
+
+// A server assignment may have been published by an older client. Never
+// inspect a DM timeline or distribute a station key into a direct room.
+function joinedCircuit(client: MatrixClient, id: string) {
+  const room = client.getRoom(id);
+  return room?.getMyMembership() === "join" && room.roomId === id && hasCircuitCreation(room)
+    ? room
+    : null;
+}
 
 export async function requestStation(
   client: MatrixClient,
@@ -50,7 +60,8 @@ export async function requestStation(
       (r) =>
         r.members.includes(plan.identity) &&
         r.members.includes(r.authority) &&
-        r.net.startsWith("hf/station/"),
+        r.net.startsWith("hf/station/") &&
+        joinedCircuit(client, r.circuitId),
     ) ||
     [operationId, plan.organizationId].some(
       (id) => client.getRoom(id)?.getMyMembership() !== "join",
@@ -62,10 +73,9 @@ export async function requestStation(
 }
 
 async function checkedRoom(client: MatrixClient, route: Circuit) {
-  const room = client.getRoom(route.circuitId);
+  const room = joinedCircuit(client, route.circuitId);
   if (
     !room ||
-    room.getMyMembership() !== "join" ||
     !(await client.getCrypto()?.isEncryptionEnabledInRoom(route.circuitId))
   )
     throw Error("Encrypted circuit required");
@@ -147,6 +157,7 @@ function scanTimeline(timeline: EventTimeline, route: Circuit) {
 // Backpagination only covers the past of the current /sync snapshot. After
 // restart that snapshot can predate the last key, even with no backward token.
 async function latestCircuitEvent(client: MatrixClient, route: Circuit) {
+  if (!joinedCircuit(client, route.circuitId)) throw Error("Circuit sync incomplete");
   let timer: ReturnType<typeof setTimeout> | undefined;
   const { chunk } = await Promise.race([
     client.createMessagesRequest(route.circuitId, null, 1, Direction.Backward),
@@ -179,8 +190,8 @@ export async function waitForStationSync(
       op?.state === "active" &&
       op.organizationId === plan.organizationId &&
       plan.routes.every((route, index) => {
-        const room = client.getRoom(route.circuitId);
-        if (room?.getMyMembership() !== "join") return false;
+        const room = joinedCircuit(client, route.circuitId);
+        if (!room) return false;
         const head = room
           .getLiveTimeline()
           .getEvents()
@@ -202,7 +213,7 @@ export async function prepareCircuit(
   active: () => boolean,
 ) {
   if (client.getUserId() !== route.authority) return false;
-  const timeline = client.getRoom(route.circuitId)?.getLiveTimeline();
+  const timeline = joinedCircuit(client, route.circuitId)?.getLiveTimeline();
   let existing = await findKey(client, route);
   if (existing === undefined) {
     const latest = await latestCircuitEvent(client, route);

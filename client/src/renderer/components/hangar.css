@@ -1,20 +1,20 @@
 dialog.hf-hangar {
   color-scheme: dark;
-  color: #f0f6fc;
-  background: #101b27;
+  color: var(--skin-text, #f0f6fc);
+  background: var(--skin-panel, #101b27);
   margin: auto;
   padding: 0;
   width: min(94vw, 870px);
   max-height: 92dvh;
-  border: 1px solid #344759;
+  border: 1px solid var(--skin-line, #344759);
   border-radius: 16px;
-  box-shadow: 0 20px 92px #030911cc;
+  box-shadow: 0 20px 92px var(--skin-backdrop, #030911cc);
   font-size: 14px;
   overflow-wrap: anywhere;
-  scrollbar-color: #455d71 #14212e;
+  scrollbar-color: var(--skin-line, #455d71) var(--skin-bg, #14212e);
 }
 dialog.hf-hangar::backdrop {
-  background: #030810c9;
+  background: var(--skin-backdrop, #030810c9);
 }
 .hf-hangar h2 {
   font-size: clamp(21px, 3vw, 29px);
@@ -27,11 +27,11 @@ dialog.hf-hangar::backdrop {
 .hf-hangar small {
   font: 600 11px monospace;
   letter-spacing: 0.12em;
-  color: #86dff1;
+  color: var(--skin-accent, #86dff1);
 }
 .hf-hangar p,
 .hf-hangar details {
-  color: #aebfd0;
+  color: var(--skin-sub, #aebfd0);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -52,7 +52,7 @@ dialog.hf-hangar::backdrop {
 .hg-top {
   background:
     radial-gradient(ellipse at 90% 120%, #814d48, transparent 61%),
-    linear-gradient(110deg, #112c3b, #29273d);
+    linear-gradient(110deg, var(--skin-soft, #112c3b), var(--skin-bg, #29273d));
   padding: 20px;
 }
 .hf-hangar button {
@@ -60,9 +60,9 @@ dialog.hf-hangar::backdrop {
   font-weight: 600;
   padding: 8px 12px;
   border-radius: 8px;
-  color: #cbecfb;
-  background: #1d3042;
-  border: 1px solid #395164;
+  color: var(--skin-text, #cbecfb);
+  background: var(--skin-field, #1d3042);
+  border: 1px solid var(--skin-line, #395164);
 }
 .hf-hangar button:not(:disabled):hover {
   filter: brightness(1.2);
@@ -71,9 +71,9 @@ dialog.hf-hangar::backdrop {
   opacity: 0.45;
 }
 .hf-hangar .hg-primary {
-  background: #54daee;
-  color: #061925;
-  border-color: #54daee;
+  background: var(--skin-accent, #54daee);
+  color: var(--skin-ink, #061925);
+  border-color: var(--skin-accent, #54daee);
 }
 .hf-hangar .hg-remove,
 .hf-hangar .hg-error {
@@ -99,9 +99,9 @@ dialog.hf-hangar::backdrop {
 .hg-group,
 .hg-ship,
 .hg-empty {
-  border: 1px solid #354758;
+  border: 1px solid var(--skin-line, #354758);
   border-radius: 12px;
-  background: #172533;
+  background: var(--skin-field, #172533);
   padding: 14px;
   display: grid;
   gap: 12px;
@@ -115,7 +115,7 @@ dialog.hf-hangar::backdrop {
 }
 .hg-ship svg,
 .hg-empty svg {
-  color: #70d6e6;
+  color: var(--skin-accent, #70d6e6);
 }
 .hg-name {
   flex: 1;
@@ -131,9 +131,9 @@ dialog.hf-hangar::backdrop {
   min-width: 0;
   width: 100%;
   border-radius: 7px;
-  border: 1px solid #445766;
-  background: #0c1620;
-  color: #e1eef8;
+  border: 1px solid var(--skin-line, #445766);
+  background: var(--skin-bg, #0c1620);
+  color: var(--skin-text, #e1eef8);
   padding: 9px;
   font-size: 14px;
   font-weight: 400;
@@ -143,7 +143,7 @@ dialog.hf-hangar::backdrop {
   justify-content: flex-start;
 }
 .hg-toggle input {
-  accent-color: #4edced;
+  accent-color: var(--skin-accent, #4edced);
 }
 .hg-results {
   max-height: 160px;
@@ -160,8 +160,8 @@ dialog.hf-hangar::backdrop {
   padding: 14px;
   position: sticky;
   bottom: 0;
-  background: #111f2d;
-  border-top: 1px solid #354758;
+  background: var(--skin-bg, #111f2d);
+  border-top: 1px solid var(--skin-line, #354758);
 }
 .hg-seat {
   flex-wrap: nowrap;
@@ -179,18 +179,53 @@ dialog.hf-hangar::backdrop {
 }
 .hf-offer {
   overflow-wrap: anywhere;
-  color: #97e7f1;
+  color: var(--skin-accent, #97e7f1);
   font-size: 13px;
   margin: 7px 0;
 }
 .hf-offer p {
-  color: #b2c4d7;
+  color: var(--skin-sub, #b2c4d7);
   font-size: 12px;
 }
 .hg-license {
   white-space: pre-line;
 }
 .hf-hangar :focus-visible {
-  outline: 2px solid #6ae2ff;
+  outline: 2px solid var(--skin-accent, #6ae2ff);
   outline-offset: 1px;
+}
+
+.hf-hangar .hg-steps {
+  display: grid;
+  gap: 12px;
+  padding-inline-start: 22px;
+  list-style: decimal;
+  line-height: 1.55;
+}
+.hf-hangar .hg-steps li::marker {
+  color: var(--skin-accent, #86dff1);
+  font-weight: 700;
+}
+.hf-hangar input[type="file"]::file-selector-button {
+  cursor: pointer;
+  padding: 6px 10px;
+  margin-right: 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--skin-ink, #061925);
+  background: var(--skin-accent, #54daee);
+  font-weight: 600;
+}
+.hf-hangar .hg-import-row {
+  padding-top: 10px;
+  border-top: 1px solid var(--skin-line, #354758);
+  font-size: 13px;
+}
+.hg-import-row label {
+  flex: 1 1 230px;
+}
+.hf-hangar .hg-import-row select,
+.hg-import-row > span {
+  width: 110px;
+  margin-top: 0;
 }

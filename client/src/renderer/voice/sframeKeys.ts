@@ -1,6 +1,6 @@
 import type { MatrixClient, MatrixEvent, Room } from "matrix-js-sdk";
 
-const SFRAME_KEY_EVENT = "org.hailfreq.net.sframe-key";
+export const SFRAME_KEY_EVENT = "org.hailfreq.net.sframe-key";
 
 /**
  * Minimum power level a member must hold for their SFrame key events to be
@@ -18,7 +18,7 @@ export const KEY_AUTHORITY_PL = 50;
  * True if the event's sender currently holds enough power level in the room to
  * be a trusted source of SFrame keys. Unknown sender / unknown member → false.
  */
-function senderHasKeyAuthority(room: Room | null, ev: MatrixEvent): boolean {
+export function senderHasKeyAuthority(room: Room | null, ev: MatrixEvent): boolean {
   const sender = ev.getSender();
   if (!room || !sender) return false;
   const pl = room.getMember(sender)?.powerLevel ?? 0;
@@ -68,6 +68,7 @@ export async function uploadSframeKey(
 export async function fetchSframeKey(
   client: MatrixClient,
   matrixRoomId: string,
+  checkJoin?: () => void,
 ): Promise<Uint8Array | null> {
   const room = client.getRoom(matrixRoomId);
   if (!room) return null;
@@ -76,74 +77,84 @@ export async function fetchSframeKey(
   const events = room.getLiveTimeline().getEvents();
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i];
-    if (ev.getType() !== SFRAME_KEY_EVENT) continue;
-    // Wait for decryption if encrypted
-    if (ev.isBeingDecrypted()) {
-      // Wait for Megolm decryption to complete instead of a blind sleep.
-      // The SDK emits "Event.decrypted" when decryption finishes (success or error).
-      // Fall back to a 50ms poll if the event API is not callable.
-      await new Promise<void>((resolve) => {
-        try {
-          (ev as any).once("Event.decrypted", () => resolve());
-        } catch {
-          // SDK version doesn't support once() — fall back to polling
-          const interval = setInterval(() => {
-            if (!ev.isBeingDecrypted()) {
-              clearInterval(interval);
-              resolve();
-            }
-          }, 50);
-        }
-      });
+    // On cold sync the SDK can defer timeline decryption. The inner type
+    // isn't visible until Matrix has processed the encrypted wrapper.
+    if ((ev.getType() === "m.room.encrypted" || ev.getType() === SFRAME_KEY_EVENT) &&
+        senderHasKeyAuthority(room, ev) && (ev.isBeingDecrypted() || ev.shouldAttemptDecryption?.())) {
+      await client.decryptEventIfNeeded(ev);
+      checkJoin?.();
+      if (ev.isBeingDecrypted() || ev.shouldAttemptDecryption?.())
+        throw Error("Voice history is still syncing.");
     }
+    // For a live join, an unreadable newer event from a key authority may
+    // supersede an older key. Do not connect with stale or clear setup data.
+    if (checkJoin && (ev.isDecryptionFailure() || ev.getType() === "m.room.encrypted") &&
+        senderHasKeyAuthority(room, ev)) throw Error("Cannot read encrypted voice history.");
+    if (ev.getType() !== SFRAME_KEY_EVENT) continue;
     // Skip events that failed Megolm decryption (stub/empty content) and any
     // key from a sender without rotation authority (see C1).
     if (ev.isDecryptionFailure()) continue;
     if (!senderHasKeyAuthority(room, ev)) continue;
-    const content = ev.getContent();
+    if (checkJoin) {
+      const key = verifiedKey(ev, matrixRoomId);
+      if (!key) throw Error("Cannot verify encrypted voice setup.");
+      return key;
+    }
+    if (ev.isEncrypted?.() === false || ev.status) throw Error("Cannot verify encrypted voice setup.");
+    const content = ev.getOriginalContent?.() ?? ev.getContent();
     if (typeof content.key !== "string") continue;
     return base64Decode(content.key);
   }
   return null;
 }
 
+// Only use the original encrypted payload: getContent() can reflect a clear
+// replacement event even when the original wrapper is encrypted.
+function verifiedKey(ev: MatrixEvent, roomId: string): Uint8Array | null {
+  if (!ev.isEncrypted() || ev.status || ev.isState?.() || ev.isDecryptionFailure() ||
+      ev.isBeingDecrypted() || ev.shouldAttemptDecryption?.() ||
+      (ev.getRoomId && ev.getRoomId() !== roomId)) return null;
+  const content = ev.getOriginalContent?.() ?? ev.getContent();
+  if (typeof content.key !== "string" || content.algorithm !== "SFrame-AES-256") return null;
+  try {
+    const bytes = base64Decode(content.key);
+    return bytes.length === 32 ? bytes : null;
+  } catch { return null; }
+}
+
 /**
- * Return all SFrame keys ever published in this room, ordered oldest → newest.
+ * Return trusted SFrame keys, ordered oldest → newest. When processing a
+ * live rotation, resolve newer candidates before assigning timeline order.
  * Each entry is { keyIndex, keyBytes, eventId, ts }. keyIndex is `position % 16`.
  */
 export async function listSframeKeys(
   client: MatrixClient,
   matrixRoomId: string,
+  current?: () => boolean,
 ): Promise<Array<{ keyIndex: number; keyBytes: Uint8Array; eventId: string; ts: number }>> {
   const room = client.getRoom(matrixRoomId);
   if (!room) return [];
   const out: Array<{ keyIndex: number; keyBytes: Uint8Array; eventId: string; ts: number }> = [];
   const events = room.getLiveTimeline().getEvents();
+  if (current) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i];
+      if (!ev.isEncrypted() || ev.status || !senderHasKeyAuthority(room, ev)) continue;
+      if (ev.getType() === "m.room.encrypted" || ev.isBeingDecrypted()) {
+        await client.decryptEventIfNeeded(ev);
+        if (!current()) return [];
+      }
+      if (ev.getType() === SFRAME_KEY_EVENT && verifiedKey(ev, matrixRoomId)) break;
+    }
+  }
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
-    if (ev.getType() !== SFRAME_KEY_EVENT) continue;
-    if (ev.isBeingDecrypted()) {
-      await new Promise<void>((resolve) => {
-        try {
-          (ev as any).once("Event.decrypted", () => resolve());
-        } catch {
-          const interval = setInterval(() => {
-            if (!ev.isBeingDecrypted()) {
-              clearInterval(interval);
-              resolve();
-            }
-          }, 50);
-        }
-      });
-    }
-    // Skip decryption failures and unauthorized senders (see C1).
-    if (ev.isDecryptionFailure()) continue;
-    if (!senderHasKeyAuthority(room, ev)) continue;
-    const content = ev.getContent();
-    if (typeof content.key !== "string") continue;
+    if (ev.getType() !== SFRAME_KEY_EVENT || !senderHasKeyAuthority(room, ev)) continue;
+    const keyBytes = verifiedKey(ev, matrixRoomId);
+    if (!keyBytes) continue;
     out.push({
       keyIndex: out.length % 16,
-      keyBytes: base64Decode(content.key),
+      keyBytes,
       eventId: ev.getId() ?? "",
       ts: ev.getTs(),
     });
@@ -163,8 +174,10 @@ export async function listSframeKeys(
 export async function rotateSframeKey(
   client: MatrixClient,
   matrixRoomId: string,
+  allowed?: () => boolean,
 ): Promise<{ keyBytes: Uint8Array; keyIndex: number }> {
   const existing = await listSframeKeys(client, matrixRoomId);
+  if (allowed && !allowed()) throw Error("Voice rotation cancelled.");
   const keyBytes = generateSframeKey();
   await uploadSframeKey(client, matrixRoomId, keyBytes);
   // The new key occupies position `existing.length`, so index is existing.length % 16.

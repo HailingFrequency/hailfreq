@@ -19,6 +19,10 @@ exports.default = async function afterPack(context) {
     electronBinary = path.join(appOutDir, `${exeName}.app`, "Contents", "MacOS", exeName);
   }
 
+  if (electronPlatformName === "win32" && packager.platformSpecificBuildOptions?.signAndEditExecutable === false) {
+    require("./windows-version.cjs").stampPortable(electronBinary);
+  }
+
   await flipFuses(electronBinary, {
     version: FuseVersion.V1,
     // Disable the ELECTRON_RUN_AS_NODE escape hatch (no arbitrary Node execution).

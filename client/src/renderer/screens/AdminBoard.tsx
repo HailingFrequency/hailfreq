@@ -31,6 +31,7 @@ type EditorState =
   | { kind: "edit"; bridge: BridgeConfig };
 
 interface AdminBoardProps {
+  initialTab?: AdminTab;
   client: MatrixClient;
   /** All signed-in servers, keyed by serverId. Used by BridgeEditor for endpoint selection. */
   servers: Map<string, { label: string; client: MatrixClient }>;
@@ -45,6 +46,7 @@ interface AdminBoardProps {
 // ---------------------------------------------------------------------------
 
 export function AdminBoard({
+  initialTab = "roster",
   client,
   servers,
   bridges,
@@ -58,7 +60,7 @@ export function AdminBoard({
   const [selectedNetId, setSelectedNetId] = useState<string | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
-  const [activeTab, setActiveTab] = useState<AdminTab>("roster");
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [editorState, setEditorState] = useState<EditorState>({ kind: "closed" });
 
   useEffect(() => {

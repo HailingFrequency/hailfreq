@@ -136,7 +136,7 @@ export function AddServer({ onAdded, onCancel, cancellable }: AddServerProps) {
             setLabel(e.target.value);
             setLabelTouched(true);
           }}
-          hint="Shown in the server sidebar."
+          hint="Your local nickname in the server sidebar."
           error={error || undefined}
         />
         <div className="flex gap-3">

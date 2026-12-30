@@ -7,6 +7,7 @@ import {
   type LocalTrack,
   type RemoteAudioTrack,
 } from "livekit-client";
+import { VoiceJoinError } from "./voiceJoinError";
 
 export interface NetConnectionEvents {
   trackSubscribed: (track: RemoteAudioTrack, participant: RemoteParticipant) => void;
@@ -28,6 +29,7 @@ export interface E2EEConfig {
 export class NetConnection {
   private readonly room: Room;
   private readonly keyReady?: Promise<void>;
+  private readonly keyProvider?: ExternalE2EEKeyProvider;
   private listeners: Partial<NetConnectionEvents> = {};
 
   constructor(opts?: { e2ee?: E2EEConfig }) {
@@ -46,11 +48,12 @@ export class NetConnection {
 
     // Set the key immediately after Room construction if E2EE is configured.
     if (opts?.e2ee && keyProvider) {
-      this.keyReady = keyProvider.setKey(opts.e2ee.keyBytes.slice().buffer);
+      this.keyProvider = keyProvider;
+      this.keyReady = this.setKey(opts.e2ee.keyBytes);
     }
 
-    this.room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
-      if (track.kind === Track.Kind.Audio) {
+    this.room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+      if (track.kind === Track.Kind.Audio && publication.isEncrypted) {
         this.listeners.trackSubscribed?.(track as RemoteAudioTrack, participant);
       }
     });
@@ -72,8 +75,14 @@ export class NetConnection {
     return this;
   }
 
-  async connect(url: string, token: string): Promise<void> {
-    await this.connectEncrypted(url, token, true);
+  async setKey(bytes: Uint8Array): Promise<void> {
+    if (!this.keyProvider || bytes.length !== 32) throw new VoiceJoinError("encryption");
+    try { await this.keyProvider.setKey(bytes.slice().buffer); }
+    catch { throw new VoiceJoinError("encryption"); }
+  }
+
+  async connect(url: string, token: string, check?: () => void): Promise<void> {
+    await this.connectEncrypted(url, token, true, check);
   }
 
   /** Ship radio never auto-subscribes. The caller must select encrypted tracks explicitly. */
@@ -81,10 +90,16 @@ export class NetConnection {
     await this.connectEncrypted(url, token, false);
   }
 
-  private async connectEncrypted(url: string, token: string, autoSubscribe: boolean): Promise<void> {
-    if (!this.keyReady) throw Error('Voice requires a media key');
-    await this.keyReady;
-    await this.room.setE2EEEnabled(true);
+  private async connectEncrypted(url: string, token: string, autoSubscribe: boolean, check?: () => void): Promise<void> {
+    try {
+      if (!this.keyReady) throw Error('Voice requires a media key');
+      await this.keyReady;
+      await this.room.setE2EEEnabled(true);
+    } catch (error) {
+      if (check) throw new VoiceJoinError("encryption");
+      throw error;
+    }
+    check?.();
     await this.room.connect(url, token, { autoSubscribe });
     // isEncrypted checks *published* tracks, so it is always false before first PTT.
     // Wait for both the local intent and the worker acknowledgement before capture.
@@ -93,6 +108,7 @@ export class NetConnection {
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     if (!this.room.localParticipant.isE2EEEnabled || !this.room.isE2EEEnabled) {
+      if (check) throw new VoiceJoinError("encryption");
       throw Error('Local encryption not enabled');
     }
   }

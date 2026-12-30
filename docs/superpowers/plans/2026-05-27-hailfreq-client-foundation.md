@@ -220,7 +220,7 @@ test-results/
 
 - [ ] **Step 8: Write `client/README.md`**
 
-```markdown
+````markdown
 # Hailfreq Client
 
 Privacy-first Matrix desktop client. See `docs/build.md` for build and run instructions.
@@ -234,7 +234,7 @@ npm run build        # production build
 npm run dist:linux   # AppImage
 npm run dist:windows # nsis installer (cross-build supported on Linux with wine; native on Windows)
 ```
-```
+````
 
 - [ ] **Step 9: Install dependencies and verify**
 
@@ -2727,7 +2727,7 @@ git commit -m "client: playwright e2e harness with synapse fixture"
 
 - [ ] **Step 1: Write `client/docs/build.md`**
 
-```markdown
+````markdown
 # Building Hailfreq
 
 ## Prerequisites
@@ -2754,11 +2754,11 @@ npm run dist:windows     # produces release/Hailfreq-*.exe (nsis)
 
 Not yet wired up. To sign Windows builds, set `CSC_LINK` and `CSC_KEY_PASSWORD` env vars per electron-builder docs.
 Linux AppImages are not commonly signed; AppImageHub will SHA-256 manifest them on upload.
-```
+````
 
 - [ ] **Step 2: Write `client/docs/development.md`**
 
-```markdown
+````markdown
 # Hailfreq Client — Development
 
 ## Setup
@@ -2798,7 +2798,7 @@ Type safety flows end-to-end — the renderer call site won't compile if the cha
 ## matrix-js-sdk caveats
 
 The crypto API surface has changed across recent matrix-js-sdk versions. If a method signature in `src/renderer/matrix/crypto.ts` doesn't match what your installed version exposes, check Element Web's source (https://github.com/element-hq/element-web) for the current reference patterns — they upgrade matrix-js-sdk frequently and their dialogs are the canonical examples.
-```
+````
 
 - [ ] **Step 3: Commit**
 
@@ -2826,7 +2826,7 @@ npm run dist:windows 2>&1 | tail -20
 
 - [ ] **Step 2: Write `client/docs/windows-build.md`**
 
-```markdown
+````markdown
 # Building the Windows installer
 
 ## Native (recommended)
@@ -2876,7 +2876,7 @@ npm run dist:windows
 ```
 
 See electron-builder code-signing docs: https://www.electron.build/code-signing
-```
+````
 
 - [ ] **Step 3: Commit**
 
@@ -2894,7 +2894,7 @@ git commit -m "docs(client): windows build guide and cross-compile notes"
 
 - [ ] **Step 1: Rewrite `client/README.md`**
 
-```markdown
+````markdown
 # Hailfreq Client
 
 Privacy-first Matrix desktop client. Electron + React + TypeScript. Windows + Linux.
@@ -2926,7 +2926,7 @@ See:
 - [`docs/build.md`](docs/build.md) — building installers
 - [`docs/development.md`](docs/development.md) — dev environment + adding IPC channels
 - [`docs/windows-build.md`](docs/windows-build.md) — Windows-specific build notes
-```
+````
 
 - [ ] **Step 2: Commit**
 

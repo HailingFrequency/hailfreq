@@ -1,0 +1,56 @@
+/* themeStyle belongs on the shell/admin host (and common root for the rail).
+   Keep voice, security, alert and destructive-action classes out of the palette. */
+[data-skin="custom"], .hf-shell[data-skin="custom"], [data-skin="custom"] .hf-shell {
+  color-scheme: dark;
+  accent-color: var(--hf-accent);
+  background: var(--hf-bg);
+  color: var(--hf-text);
+  font-family: var(--hf-font);
+}
+[data-skin="custom"] :is(.ops-brand, .hf-title h2, .cc-head h2, .lg-dialog h2, .hf-server-settings strong) {
+  font-family: var(--hf-heading);
+}
+[data-skin="custom"] :is(.hf-theme select, .community-action, .hf-small, .hf-plain,
+  .cc-chat button, .cc-tools input, .cc-entry, .cc-picker, .lg-dialog, .lg-dialog input:not([type=checkbox],[type=radio]),
+  .lg-dialog select,
+  .bg-brand-500, .bg-brand-400, .bg-cyan-300) {
+  border-radius: var(--hf-radius);
+}
+/* The rail can be a sibling of the themed shell instead of a portal. */
+[data-skin="custom"], .hf-root:has([data-skin="custom"]) > .hf-server-options {
+  & .bg-slate-950 { background-color: var(--hf-panel); }
+  & .bg-slate-900 { background-color: var(--hf-bg); }
+  & :is(.bg-slate-800, .bg-slate-700, .hover\:bg-slate-800:hover, .disabled\:bg-slate-700:disabled) {
+    background-color: var(--hf-field);
+  }
+  & :is(.border-slate-800, .border-slate-700, .border-slate-600, .border-slate-500),
+  & .divide-slate-700 > li { border-color: var(--hf-line); }
+  & :is(.text-slate-100, .text-slate-200) { color: var(--hf-text); }
+  & :is(.text-slate-300, .text-slate-400, .text-slate-500, .disabled\:text-slate-300:disabled) {
+    color: var(--hf-sub);
+  }
+  & .placeholder\:text-slate-500::placeholder { color: var(--hf-sub); }
+  & :is(.text-brand-400, .text-brand-500, .text-cyan-200, .text-cyan-300, .hover\:text-brand-400:hover) {
+    color: var(--hf-accent);
+  }
+  & :is(.border-brand-400, .border-brand-500, .focus\:border-brand-500:focus, .hover\:border-brand-400:hover, .hover\:border-brand-500:hover) {
+    border-color: var(--hf-accent);
+  }
+  & .ring-brand-500 { --tw-ring-color: var(--hf-accent); }
+  & :is(.bg-brand-500\/20, .hover\:bg-brand-500\/30:hover) { background-color: var(--hf-soft); }
+  & :is(.bg-brand-400, .bg-brand-500, .bg-cyan-300):not(:disabled) {
+    background-color: var(--hf-accent);
+    color: var(--hf-ink);
+  }
+  & :is(.bg-brand-400, .bg-brand-500, .bg-cyan-300):disabled {
+    background-color: var(--hf-field);
+    color: var(--hf-sub);
+  }
+  & :is(.bg-brand-400, .bg-brand-500, .bg-cyan-300):enabled:hover { text-decoration: underline; }
+}
+[data-skin="custom"] .hf-server-options, .hf-root:has([data-skin="custom"]) > .hf-server-options {
+  & > .fixed { background-color: var(--skin-backdrop); }
+  & .bg-slate-900 { background-color: var(--hf-panel); }
+  & :is(button, input[type=text]) { border-radius: var(--hf-radius); }
+  & :focus-visible { outline: 2px solid var(--hf-accent); outline-offset: 2px; }
+}

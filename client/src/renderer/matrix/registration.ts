@@ -1,5 +1,22 @@
-import type { Category, LayoutState, Inspection } from "./layoutTypes";
-import { validLayout, validInspection } from "./layoutApi";
+import type {
+  Category,
+  LayoutState,
+  Inspection,
+  ImportRoom,
+  ImportedRoom,
+  ChannelAccess,
+  ChannelDirectory,
+  SidebarReply,
+  ChannelRequest,
+} from "./layoutTypes";
+import {
+  validLayout,
+  validInspection,
+  validImportedRoom,
+  validDirectory,
+  validSidebar,
+  validChannelRequest,
+} from "./layoutApi";
 import {
   validRoster,
   validCreation,
@@ -46,17 +63,25 @@ export type RequestStatus = {
     | "creating"
     | "interrupted";
 };
+import {validProfileReceipt,type ProfileReceipt,type CommunityProfile} from "./communityProfile";
 export type Policy = {
   signup?: boolean;
   invitations?: boolean;
   creationPolicy?: boolean;
   layouts?: boolean;
+  roleSidebar?: boolean;
   mode: "approval";
   requireNote: boolean;
   days: number;
 };
 type Actions = {
+  communitySave: [{revision:number;profile:CommunityProfile;levels:string[]}, ProfileReceipt];
   layoutState: [{}, LayoutState];
+  layoutSidebar: [{known?: number}, SidebarReply];
+  layoutAccess: [ChannelAccess & { revision: number }, LayoutState];
+  layoutDirectory: [{}, ChannelDirectory];
+  layoutRequest: [{ revision: number; roomId: string }, ChannelRequest];
+  layoutCreate: [ImportRoom, ImportedRoom];
   layoutSave: [{ revision: number; categories: Category[] }, LayoutState];
   layoutInspect: [{ roomId: string; subject: string }, Inspection];
   serverRoster: [{}, ServerRoster];
@@ -112,10 +137,22 @@ export const validReceipt = (s: unknown) =>
 function valid(action: keyof Actions, b: Record<string, unknown>) {
   if (!b || typeof b !== "object") return false;
   switch (action) {
+    case "communitySave":
+      return validProfileReceipt(b);
     case "serverRoster":
       return validRoster(b);
     case "creationAccess":
       return validCreation(b);
+    case "layoutCreate":
+      return validImportedRoom(b);
+    case "layoutSidebar":
+      return validSidebar(b);
+    case "layoutDirectory":
+      return validDirectory(b);
+    case "layoutRequest":
+      return validChannelRequest(b);
+    case "layoutAccess":
+      return validLayout(b) && b.owner && !!b.channelAccess;
     case "layoutState":
     case "layoutSave":
       return validLayout(b);
@@ -169,6 +206,7 @@ function valid(action: keyof Actions, b: Record<string, unknown>) {
     case "info":
       return (
         b.mode === "approval" &&
+        (b.roleSidebar === undefined || typeof b.roleSidebar === "boolean") &&
         (b.signup === undefined || typeof b.signup === "boolean") &&
         (b.creationPolicy === undefined ||
           typeof b.creationPolicy === "boolean") &&
@@ -255,6 +293,7 @@ export class RegistrationError extends Error {
   constructor(
     message: string,
     readonly status: number | "network" | "signed-out",
+    readonly partialRoom?: ImportedRoom,
   ) {
     super(message);
   }
@@ -286,8 +325,14 @@ export async function registration<K extends keyof Actions>(
   if (
     [
       "layoutState",
+      "layoutSidebar",
+      "layoutAccess",
+      "layoutDirectory",
+      "layoutRequest",
+      "layoutCreate",
       "layoutInspect",
       "layoutSave",
+      "communitySave",
       "serverRoster",
       "creationAccess",
       "roleState",
@@ -326,12 +371,40 @@ export async function registration<K extends keyof Actions>(
     );
   });
   if (!response.ok) {
+    // A link can fail after Synapse has created a private room. Keep only
+    // validated confirmation fields; never echo an upstream error body.
+    if (body.action === "layoutCreate" && response.status === 503) {
+      const partial = await response.json().catch(() => null);
+      const draft = body as Actions["layoutCreate"][0];
+      if (
+        partial &&
+        validImportedRoom(partial) &&
+        draft.parentId &&
+        partial.parentId === draft.parentId &&
+        partial.revision === draft.revision
+      ) {
+        const { actor, revision, roomId, parentId } = partial;
+        throw new RegistrationError("Room created; link not confirmed.", 503, {
+          actor,
+          revision,
+          roomId,
+          parentId,
+        });
+      }
+    }
+    if (body.action === "communitySave") {
+      throw new RegistrationError(response.status===409 ? "Settings or roles changed. Close and reopen to review the latest version." : response.status===400 ? "Check the community name, theme and level names." : "Community save not confirmed. Refresh before trying again.",response.status);
+    }
     if (body.action.startsWith("layout")) {
       const messages: Record<number, string> = {
         400: "Check the layout, room types and permission targets.",
-        403: "Only an authorized community owner can make this change. Check your Matrix room permissions.",
+        403:
+          body.action === "layoutRequest" || body.action === "layoutDirectory"
+            ? "Channel access unavailable. Check your community membership and View permissions."
+            : "Only an authorized community owner can make this change. Check your Matrix room permissions.",
         404: "This server needs the channel layout update.",
         409: "The layout or roles changed. Refresh and review before retrying.",
+        412: "This channel is still removing members or invitations. It remains archived. Wait for removal to finish, then refresh.",
         413: "The channel layout is too large.",
         429: "The server is busy. Wait before trying again.",
       };
@@ -360,7 +433,7 @@ export async function registration<K extends keyof Actions>(
             ? "Use an active local Matrix account."
             : "This server does not have community roles enabled.",
         409: "Roles changed or the member already exists. Refresh before editing again.",
-        412: "Before accepting, join every managed room with Matrix invite and removal power. The outgoing owner must retain View or leave first. No room power transfers automatically.",
+        412: "Restore archived channels before handing off ownership. The recipient must join every managed room with Matrix invite and removal power. The outgoing owner must retain View or leave first. No room power transfers automatically.",
         429: "Too many requests. Wait a minute and refresh.",
       };
       throw new RegistrationError(

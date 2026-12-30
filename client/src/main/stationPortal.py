@@ -18,7 +18,15 @@ API = "org.freedesktop.portal.GlobalShortcuts"
 APP_ID = "org.hailfreq.client"
 V = GLib.Variant
 routes = sys.argv[1:]
-if routes not in (["crew"], ["orders"], ["crew", "orders"], ["orders", "crew"]):
+lounge = {
+    "talk": "Hailfreq Lounge push to talk",
+    "mute": "Hailfreq Lounge toggle mute",
+    "deafen": "Hailfreq Lounge toggle deafen",
+}
+requested = set(routes)
+if not routes or len(requested) != len(routes) or not (
+    requested <= {"crew", "orders"} or requested <= lounge.keys()
+):
     sys.exit(2)
 loop = GLib.MainLoop()
 
@@ -112,7 +120,10 @@ def start(bus, name, owner):
             return fail()
         # ListShortcuts can return historical assignments, not active grants.
         # Bind once for this session, letting the portal restore saved choices.
-        shortcuts = [(r, {"description": V("s", f"Hailfreq {r} PTT")}) for r in routes]
+        shortcuts = [
+            (r, {"description": V("s", lounge.get(r, f"Hailfreq {r} PTT"))})
+            for r in routes
+        ]
         request(
             "BindShortcuts", "(oa(sa{sv})sa{sv})", (session, shortcuts, ""), {}, bound
         )

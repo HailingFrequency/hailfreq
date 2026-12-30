@@ -7,13 +7,16 @@ export function ServerMembers({
   server,
   close,
   roles,
+  message,
 }: {
   server: RegistrationServer;
   close: () => void;
-  roles: () => void;
+  roles: (manage: boolean) => void;
+  message: (account: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [list, setList] = useState<ServerRoster>();
+  const [profile, showProfile] = useState<string>();
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
   const [version, reload] = useState(0);
@@ -122,7 +125,11 @@ export function ServerMembers({
               const name =
                 m.display || m.account.slice(1, m.account.indexOf(":"));
               return (
-                <li key={m.account}>
+                <li key={m.account} onContextMenu={e => {
+                  if (m.account === list.actor) return;
+                  e.preventDefault();
+                  showProfile(m.account);
+                }}>
                   <span
                     className="sm-avatar"
                     aria-hidden="true"
@@ -131,13 +138,21 @@ export function ServerMembers({
                     {Array.from(name)[0]?.toUpperCase()}
                   </span>
                   <div>
-                    <strong>
-                      <bdi>{name}</bdi>
-                    </strong>
-                    {m.account === list.actor && <em>You</em>}
-                    <small>
-                      <bdi>{m.account}</bdi>
-                    </small>
+                    {m.account === list.actor ? (
+                      <><strong><bdi>{name}</bdi></strong><em>You</em><small><bdi>{m.account}</bdi></small></>
+                    ) : (
+                      <>
+                        <button className="dm-person" aria-expanded={profile === m.account}
+                          onClick={() => showProfile(profile === m.account ? undefined : m.account)}>
+                          <strong><bdi>{name}</bdi></strong>
+                          <small><bdi>{m.account}</bdi> ▾</small>
+                        </button>
+                        {profile === m.account && (
+                          <button className="dm-member" aria-label={`Message ${m.account}`}
+                            onClick={() => message(m.account)}>Message</button>
+                        )}
+                      </>
+                    )}
                   </div>
                   <span className="rk-chip">
                     <i style={{ background: m.color }} />
@@ -153,7 +168,11 @@ export function ServerMembers({
       )}
       <footer className="sm-footer">
         <small>Rank follows role order, not your seat in a mission.</small>
-        <button onClick={roles}>Community roles</button>
+        {list?.scope === "server" ? (
+          <button onClick={() => roles(true)}>Manage members</button>
+        ) : (
+          <button onClick={() => roles(false)}>Community roles</button>
+        )}
       </footer>
     </dialog>
   );

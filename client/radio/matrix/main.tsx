@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { Room, RoomEvent, DisconnectReason } from "livekit-client";
-import { validateDevice } from "../../src/renderer/matrix/deviceStore";
+import { DeviceBusyError, validateDevice } from "../../src/renderer/matrix/deviceStore";
 import { startClient } from "../../src/renderer/matrix/client";
 import { VoiceEngine } from "../../src/renderer/voice/VoiceEngine";
 import { StationPanel } from "../../src/renderer/components/StationPanel";
@@ -30,7 +30,7 @@ window.boot = async (creds) => {
       await startClient(window.saved);
       return false;
     } catch (error) {
-      return error.message === "Matrix device already open.";
+      return error instanceof DeviceBusyError;
     }
   };
   window.fingerprint = async () =>

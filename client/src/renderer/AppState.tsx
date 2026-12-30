@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, useCallback, type Dispatch, type SetStateAction } from "react";
 import type { BridgeConfig, FocusedAppPttSettings, ScIntegrationSettings, ServerEntry } from "@shared/types";
-import { DeviceError, validateDevice } from "./matrix/deviceStore";
+import { DeviceBusyError, DeviceError, validateDevice } from "./matrix/deviceStore";
 import type { ClientHandle } from "./matrix/client";
 import { startClient, changePassword } from "./matrix/client";
 import { subscribeToVerificationRequests, availableMethods } from "./matrix/verification";
 import type { VerificationMethodChoice } from "./matrix/verification";
 import { RoomEvent } from "matrix-js-sdk";
+import { conversations, isDirectRoom } from "./matrix/directMessages";
+import { privateAlert } from "./components/inboxAlerts";
 import type { MatrixClient, MatrixEvent, Room } from "matrix-js-sdk";
 import type { IRoomTimelineData } from "matrix-js-sdk/lib/models/event-timeline-set";
+import type { PersonalOptions } from "./screens/SettingsMenu";
 import { Sidebar } from "./components/Sidebar";
 import { EmojiVerification } from "./components/EmojiVerification";
 import { QrVerification } from "./components/QrVerification";
@@ -64,7 +67,7 @@ interface ServerInstance {
   screen:
     | { kind: "loading" }
     | { kind: "login" }
-    | { kind: "locked"; message: string }
+    | { kind: "locked"; message: string; busy?: boolean }
     | { kind: "save-failed" }
     | { kind: "encryption-setup"; password: string | null }
     | { kind: "restore-from-recovery" }
@@ -221,7 +224,7 @@ async function initServer(
     await handle?.shutdown();
     const message = err instanceof DeviceError ? err.message :
       "Could not open your saved device. Check your connection, unlock your keyring and close any other instance.";
-    return { ...base, screen: { kind: "locked", message } };
+    return { ...base, screen: { kind: "locked", message, busy: err instanceof DeviceBusyError } };
   }
 }
 
@@ -230,6 +233,7 @@ async function initServer(
 // ---------------------------------------------------------------------------
 
 export function AppState() {
+  const [messagesSlot, setMessagesSlot] = useState<HTMLDivElement | null>(null);
   const [application, setApplication] = useState<{
     url: string; policy: Policy; invitation?:Received; done: (username?:string) => void;
   }>();
@@ -462,6 +466,11 @@ export function AppState() {
 
         // Skip messages sent by the local user
         if (localUserId && event.getSender() === localUserId) return;
+        if (_removed || !_room) return;
+        const isPrivate = isDirectRoom(client, _room);
+        if (isPrivate && !privateAlert(
+          conversations(client).find(t => t.id === _room.roomId), event.getSender(), event.getWireType(),
+        )) return;
 
         setState((prev) => {
           // Increment unread if this server is not active
@@ -498,7 +507,7 @@ export function AppState() {
 
           const serverLabel = existing.entry.label || existing.entry.serverUrl;
           void window.hailfreq
-            .invoke("notify:show", { title: serverLabel, body: "New message", serverId })
+            .invoke("notify:show", { title: serverLabel, body: isPrivate ? "New private message" : "New message", serverId })
             .catch((err: unknown) => {
               console.error("notify:show failed:", err);
             });
@@ -1206,11 +1215,22 @@ export function AppState() {
       ]),
   );
 
+  const personalOptions: PersonalOptions = {
+    onSaveFocusedAppPtt: handleSaveFocusedAppPtt,
+    scInstallPath: state.scInstallPath,
+    focusedAppPtt: state.focusedAppPtt,
+    inputDeviceId: state.inputDeviceId,
+    outputDeviceId: state.outputDeviceId,
+    onChangeAudioDevices: handleChangeAudioDevices,
+    enabledServerNames,
+    onChangeScInstallPath: handleChangeScInstallPath,
+  };
   return (
     <div className="hf-root flex h-full">
       {application && <ApplicationDialog invitation={application.invitation} url={application.url} policy={application.policy}
         back={(name) => { setApplication(undefined); application.done(name); }} />}
       <Sidebar
+        messagesRef={setMessagesSlot}
         servers={Array.from(state.servers.values()).map((s) => ({
           entry: s.entry,
           unreadCount: s.unreadCount,
@@ -1223,15 +1243,8 @@ export function AppState() {
         onRenameServer={handleRenameServer}
         onToggleNotifications={handleToggleNotifications}
         onSaveScIntegration={handleSaveScIntegration}
-        onSaveFocusedAppPtt={handleSaveFocusedAppPtt}
+        {...personalOptions}
         onReorder={handleReorder}
-        scInstallPath={state.scInstallPath}
-        focusedAppPtt={state.focusedAppPtt}
-        inputDeviceId={state.inputDeviceId}
-        outputDeviceId={state.outputDeviceId}
-        onChangeAudioDevices={handleChangeAudioDevices}
-        enabledServerNames={enabledServerNames}
-        onChangeScInstallPath={handleChangeScInstallPath}
         onChangePassword={handleChangePassword}
       />
       <div className="flex-1 overflow-hidden">
@@ -1243,6 +1256,8 @@ export function AppState() {
           />
         ) : activeInstance ? (
           <ActiveServerView
+            personalOptions={personalOptions}
+            messagesSlot={messagesSlot}
             clearInvite={()=>setState(s=>patchServer(s,activeInstance.entry.id,{invitation:undefined}))}
             rememberInvite={(invitation)=>setState(s=>patchServer(s,activeInstance.entry.id,{invitation}))}
             onRequest={(policy,done,invitation) => {
@@ -1253,7 +1268,8 @@ export function AppState() {
             instance={activeInstance}
             onUnlock={async (replace) => {
               const { entry } = activeInstance;
-              if (deviceTasks.current.has(entry.id) || stateRef.current.servers.get(entry.id)?.screen.kind !== "locked") return;
+              const screen = stateRef.current.servers.get(entry.id)?.screen;
+              if (deviceTasks.current.has(entry.id) || screen?.kind !== "locked" || (replace && screen.busy)) return;
               if (replace) {
                 setState(s => patchServer(s, entry.id, { screen: { kind: "login" } }));
                 return;
@@ -1303,6 +1319,8 @@ export function AppState() {
 // ---------------------------------------------------------------------------
 
 interface ActiveServerViewProps {
+  personalOptions: PersonalOptions;
+  messagesSlot: HTMLDivElement | null;
   clearInvite:()=>void;
   rememberInvite:(value:Received)=>void;
   onRequest: (policy:Policy, done:(name?:string)=>void,invitation?:Received)=>void;
@@ -1327,6 +1345,8 @@ interface ActiveServerViewProps {
 }
 
 function ActiveServerView({
+  personalOptions,
+  messagesSlot,
   clearInvite,rememberInvite,onRequest,
   onUnlock,
   instance,
@@ -1428,8 +1448,10 @@ function ActiveServerView({
           <h1 className="text-xl font-semibold">Saved device unavailable</h1>
           <p role="alert">{screen.message}</p>
           <button className="rounded bg-slate-700 p-2" onClick={() => void onUnlock(false)}>Retry saved device</button>
-          <p className="text-sm text-slate-300">Signing in again replaces this saved session. Have your Matrix recovery key ready for encrypted history.</p>
-          <button className="underline" onClick={() => void onUnlock(true)}>Sign in again</button>
+          {!screen.busy && <>
+            <p className="text-sm text-slate-300">Signing in again replaces this saved session. Have your Matrix recovery key ready for encrypted history.</p>
+            <button className="underline" onClick={() => void onUnlock(true)}>Sign in again</button>
+          </>}
         </div>
       );
     case "login":
@@ -1464,6 +1486,8 @@ function ActiveServerView({
     case "home":
       return (
         <Home key={JSON.stringify([entry.id,handle!.client.getSafeUserId()])}
+          messagesSlot={messagesSlot}
+          personalOptions={personalOptions}
           invitation={instance.invitation} clearInvite={clearInvite}
           client={handle!.client}
           voiceEngine={voiceEngine}

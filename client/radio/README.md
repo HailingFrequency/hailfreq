@@ -1,4 +1,6 @@
-# Local ship radio
+# Ship radio test bench for Linux
+
+[Desktop download and setup](../../docs/GETTING_STARTED.md) · [Development Lounge and Operations](matrix/README.md) · [All guides](../../docs/README.md)
 
 This is an experimental test bench, not a release of the Electron client. See [Development](#development) for prerequisites. From the repository root on Linux, run `./ship-radio`. Choose **Run flight check** to start four local stations with real WebRTC tracks over LiveKit and low-volume test tones. **Connect fleet** starts silently. Close the window to stop the relay.
 

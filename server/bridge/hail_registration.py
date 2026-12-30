@@ -10,7 +10,7 @@ import re
 import secrets
 import time
 import unicodedata
-from collections import OrderedDict
+from collections import Counter, OrderedDict, deque
 
 import hail_links as links
 import hail_policy as policy
@@ -19,8 +19,10 @@ from synapse.api.errors import SynapseError
 from synapse.http.server import DirectServeJsonResource
 from twisted.internet.defer import DeferredLock
 
+CHANNEL_ACTIONS = (*policy.ACTIONS, "layoutSidebar", "communitySave")
 PATH = "/_hailfreq/registration"
 SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS hail_profile (singleton INTEGER PRIMARY KEY, value TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS hail_applications (id TEXT PRIMARY KEY, receipt TEXT UNIQUE NOT NULL, username TEXT NOT NULL, display TEXT NOT NULL, note TEXT NOT NULL, state TEXT NOT NULL, at_ms BIGINT NOT NULL, until_ms BIGINT NOT NULL)",
     "CREATE UNIQUE INDEX IF NOT EXISTS hf_pending_name ON hail_applications(username) WHERE state IN ('pending','approved','creating')",
     "CREATE TABLE IF NOT EXISTS hf_access_log (id TEXT NOT NULL, username TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, at_ms BIGINT NOT NULL)",
@@ -44,6 +46,149 @@ def queue_text(value, maximum):
     return clean(value, maximum) and len(value.encode("utf-16-le")) <= 2 * maximum
 
 
+def readable(colors):
+    # Same opaque sRGB contrast floor as the desktop, including fixed indicators.
+    def light(hex_value):
+        channels = [int(hex_value[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (
+            s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+            for s in channels
+        )
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+
+    def passes(a, b):
+        x, y = light(a), light(b)
+        return max(x, y) / min(x, y) >= 4.5
+
+    return passes(colors["ink"], colors["accent"]) and all(
+        passes(colors[bg], fg)
+        for bg in ("frame", "bg", "panel", "field", "soft")
+        for fg in (
+            colors["text"],
+            colors["sub"],
+            colors["accent"],
+            "#64dfbc",
+            "#ffcc80",
+            "#ffa39f",
+        )
+    )
+
+
+def valid_theme(theme):
+    if not isinstance(theme, dict) or set(theme) != {
+        "name",
+        "version",
+        "font",
+        "radius",
+        "colors",
+    }:
+        return False
+    colors = theme["colors"]
+    return (
+        type(theme["version"]) is int
+        and theme["version"] == 1
+        and queue_text(theme["name"], 48)
+        and bool(theme["name"])
+        and theme["name"] == theme["name"].strip()
+        and unicodedata.category(theme["name"][0])[0] in "LN"
+        and all(
+            unicodedata.category(c)[0] in "LMN" or c in " &'!_-" for c in theme["name"]
+        )
+        and theme["font"] in ("sans", "mono", "display")
+        and type(theme["radius"]) is int
+        and 0 <= theme["radius"] <= 16
+        and isinstance(colors, dict)
+        and set(colors)
+        == {
+            "frame",
+            "bg",
+            "panel",
+            "field",
+            "line",
+            "text",
+            "sub",
+            "accent",
+            "soft",
+            "ink",
+        }
+        and all(
+            isinstance(c, str) and re.fullmatch("#[0-9a-fA-F]{6}", c)
+            for c in colors.values()
+        )
+        and readable(colors)
+    )
+
+
+def read_profile(tx):
+    tx.execute("SELECT value FROM hail_profile WHERE singleton=1")
+    row = tx.fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def save_profile(tx, actor, body):
+    # The same transaction and revision protect branding and initial rank creation.
+    owner, current, roles = ranks.policy(tx)
+    if not owner or actor != owner:
+        return ranks.DENY
+    if (
+        set(body) != {"action", "revision", "profile", "levels"}
+        or type(body["revision"]) is not int
+    ):
+        return ranks.BAD
+    if body["revision"] != current:
+        return ranks.STALE
+    fields = body["profile"]
+    levels = body["levels"]
+    if (
+        not isinstance(fields, dict)
+        or set(fields)
+        != {"name", "welcome", "question", "events", "hangar", "fleet", "theme"}
+        or not queue_text(fields["name"], 64)
+        or not fields["name"].strip()
+        or not queue_text(fields["welcome"], 300)
+        or not queue_text(fields["question"], 120)
+        or any(type(fields[k]) is not bool for k in ("events", "hangar", "fleet"))
+        or fields["theme"] is not None
+        and not valid_theme(fields["theme"])
+        or not isinstance(levels, list)
+        or len(levels) > 12
+    ):
+        return ranks.BAD
+    if levels:
+        if len(roles) != len(ranks.STARTERS):
+            return ranks.STALE
+        fresh = []
+        for name in levels:
+            draft = {
+                "name": name,
+                "permissions": [],
+                "color": "#62C9CF",
+                "icon": "",
+                "separate": True,
+                "kind": "membership",
+                "selfAssignable": False,
+            }
+            if (
+                not queue_text(name, 36)
+                or name != name.strip()
+                or not ranks.valid_role(draft, fresh + roles, None)
+            ):
+                return ranks.BAD
+            fresh.append({"id": secrets.token_hex(12), **draft})
+        ranks.store_policy(tx, fresh + roles)
+    tx.execute(
+        "INSERT INTO hail_profile VALUES (1,?) ON CONFLICT (singleton) DO UPDATE SET value=excluded.value",
+        (json.dumps(fields),),
+    )
+    ranks.record(
+        tx,
+        actor,
+        "profile",
+        "Community settings · " + str(len(levels)) + " new membership levels",
+    )
+    return 200, {"actor": actor, "revision": current + 1, "profile": read_profile(tx)}
+
+
 def log(tx, rid, name, actor, action, now):
     tx.execute(
         "INSERT INTO hf_access_log VALUES (?,?,?,?,?)", (rid, name, actor, action, now)
@@ -52,6 +197,37 @@ def log(tx, rid, name, actor, action, now):
 
 def problem(code, reason):
     return code, {"error": reason}
+
+
+class SidebarBudget:
+    """One minute of sidebar requests, bounded by the pre-auth ceiling."""
+
+    def __init__(self, minute):
+        self.minute = minute
+        self.attempts = 0
+        self.unverified = Counter()
+        self.probes = Counter()
+        self.reads = Counter()
+
+    def reserve(self, ip):
+        if self.attempts >= 1200 or self.unverified[ip] >= 90:
+            return False
+        self.attempts += 1
+        self.unverified[ip] += 1
+        return True
+
+    def authenticated(self, ip, actor, probe):
+        # Only verified users release their pre-auth slot. Successful requests
+        # still count toward the server ceiling, irrespective of IP or device.
+        self.unverified[ip] -= 1
+        if probe:
+            self.probes[actor] += 1
+            return self.probes[actor] <= 24
+        return self.read(actor)
+
+    def read(self, actor):
+        self.reads[actor] += 1
+        return self.reads[actor] <= 12
 
 
 class Registration(DirectServeJsonResource):
@@ -68,6 +244,8 @@ class Registration(DirectServeJsonResource):
             raise ValueError("Invalid registration settings")
         self.duration = days * 86400000
         self.rates = OrderedDict()
+        self.sidebar_budget = SidebarBudget(None)
+        self.import_starts = deque()
         self.lock = DeferredLock()
         self.ready = False
         self.active = 0
@@ -102,6 +280,17 @@ class Registration(DirectServeJsonResource):
                 self.rates.popitem(last=False)
         return False
 
+    def reserve_import(self):
+        """Single-process, server-wide rolling budget. Called under self.lock."""
+        now = time.monotonic()
+        starts = self.import_starts
+        while starts and now - starts[0] >= 3600:
+            starts.popleft()
+        if len(starts) >= 250 or (starts and now - starts[-1] < 0.75):
+            return False
+        starts.append(now)  # A lost response or failed link still costs a slot.
+        return True
+
     async def db(self, func, *args):
         return await self.api.run_db_interaction("hail_registration", func, *args)
 
@@ -133,12 +322,12 @@ class Registration(DirectServeJsonResource):
         if not isinstance(body, dict) or not isinstance(body.get("action"), str):
             return problem(400, "Invalid request")
         action = body["action"]
-        if not self.signup and action not in ("info", *ranks.ACTIONS, *policy.ACTIONS):
+        if not self.signup and action not in ("info", *ranks.ACTIONS, *CHANNEL_ACTIONS):
             return problem(403, "Account requests are paused")
-        if len(raw) > 8192 and action != "layoutSave":
+        if len(raw) > 8192 and action not in ("layoutSave", "layoutAccess"):
             return problem(413, "Request too large")
         if action not in (
-            *policy.ACTIONS,
+            *CHANNEL_ACTIONS,
             *ranks.ACTIONS,
             *links.ACTIONS,
             "info",
@@ -150,13 +339,25 @@ class Registration(DirectServeJsonResource):
             "finish",
         ):
             return problem(400, "Invalid action")
-        if self.limited(req.getClientAddress().host, action) or self.active >= 32:
+        ip = req.getClientAddress().host
+        budget = None
+        if action == "layoutSidebar":
+            minute = int(time.monotonic() / 60)
+            if self.sidebar_budget.minute != minute:
+                self.sidebar_budget = SidebarBudget(minute)
+            # Keep the reservation in its original minute across awaits.
+            budget = self.sidebar_budget
+            limited = not budget.reserve(ip)
+        else:
+            limited = self.limited(ip, action)
+        if limited or self.active >= 32:
             return problem(429, "Please wait before retrying")
         if action == "info":
             return 200, {
                 "invitations": self.signup,
                 **({} if self.signup else {"signup": False}),
                 "layouts": True,
+                "roleSidebar": True,
                 "creationPolicy": True,
                 "mode": self.mode,
                 "days": self.duration // 86400000,
@@ -171,7 +372,7 @@ class Registration(DirectServeJsonResource):
                 "decide",
                 *links.ADMIN,
                 *links.MEMBER,
-                *policy.ACTIONS,
+                *CHANNEL_ACTIONS,
                 *ranks.ACTIONS,
             ):
                 if not req.getHeader("Authorization"):
@@ -181,21 +382,36 @@ class Registration(DirectServeJsonResource):
                     actor = requester.user.to_string()
                 except SynapseError:
                     return problem(401, "Sign in first")
+                # Module-generated events do not inherit the token's requester.
+                # Roster, roles and ownership also control who can request them.
+                if (
+                    action.startswith("layout")
+                    or action in ("roleEdit", "communitySave")
+                ) and (
+                    requester.shadow_banned or requester.authenticated_entity != actor
+                ):
+                    return policy.layout.DENY
                 if (
                     not self.api.is_mine(requester.user)
                     or requester.is_guest
                     or requester.app_service_id is not None
                     or (
-                        action not in (*links.MEMBER, *ranks.ACTIONS, *policy.ACTIONS)
+                        action not in (*links.MEMBER, *ranks.ACTIONS, *CHANNEL_ACTIONS)
                         and not await self.api.is_user_admin(actor)
                     )
                 ):
                     return problem(403, "Server administrator required")
+                if budget is not None and not budget.authenticated(
+                    ip, actor, "known" in body
+                ):
+                    return problem(429, "Please wait before retrying")
             await self.lock.acquire()
             try:
                 if not self.ready:
                     await self.db(self.setup)
                     self.ready = True
+                if budget is not None:
+                    return await self.sidebar(actor, body, budget)
                 if (
                     action == "roleEdit"
                     and body.get("op") == "acceptOwner"
@@ -206,10 +422,12 @@ class Registration(DirectServeJsonResource):
                     )
                 status, result = await self.handle(actor, action, body)
                 if status == 200 and (
-                    action in ("layoutSave", "finish", "decide", "redeem")
+                    action
+                    in ("layoutSave", "layoutAccess", "finish", "decide", "redeem")
                     or (
                         action == "roleEdit"
-                        and body.get("op") in ("acceptOwner", "set")
+                        and body.get("op")
+                        in ("acceptOwner", "set", "move", "update", "delete")
                     )
                 ):
                     try:
@@ -234,12 +452,89 @@ class Registration(DirectServeJsonResource):
         finally:
             self.active -= 1
 
+    @staticmethod
+    def enrolled(tx, actor):
+        tx.execute("SELECT 1 FROM hail_people WHERE account=?", (actor,))
+        return tx.fetchone() is not None
+
+    async def sidebar(self, actor, body, budget):
+        """Return joined and discoverable rooms under the same policy lock.
+
+        A revision only tracks policy. Clients must also request a full read
+        on Matrix membership changes and periodically for out-of-band changes.
+        """
+        layout = policy.layout
+        if set(body) not in ({"action"}, {"action", "known"}):
+            return layout.BAD
+        if "known" in body and (type(body["known"]) is not int or body["known"] < 0):
+            return layout.BAD
+        if not ranks.active(await self.api.get_userinfo_by_id(actor)):
+            return layout.DENY
+        owner, revision, roles = await self.db(ranks.policy)
+        if body.get("known") == revision:
+            return 200, {"actor": actor, "revision": revision, "unchanged": True}
+        # A stale revision must not bypass the full snapshot budget.
+        if "known" in body and not budget.read(actor):
+            return problem(429, "Please wait before retrying")
+        groups = await self.db(layout.categories)
+        access = await self.db(layout.channel_access)
+        enrolled = actor == owner or await self.db(self.enrolled, actor)
+        joined = groups
+        available = {"actor": actor, "revision": revision, "categories": []}
+        withheld = []
+        if actor != owner:
+            joined = await layout.visible(
+                self, actor, owner, roles, groups, set(access["archived"])
+            )
+            # Only include IDs already joined by this account; never disclose
+            # hidden categories. A failed eviction must not make a denied net
+            # look like an unmanaged, unrestricted Matrix space in the sidebar.
+            seen = {c["id"] for c in joined}
+            for group in groups:
+                if group["id"] not in seen and await layout.joined(
+                    self.api, actor, group["id"]
+                ):
+                    withheld.append(group["id"])
+            if owner and enrolled and access["published"]:
+                status, result = await layout.directory(
+                    self, actor, owner, revision, roles, {"action": "layoutDirectory"}
+                )
+                if status == 200:
+                    available = result
+                elif status != 403:
+                    return status, result
+        _, result = layout.snapshot(actor, owner, revision, joined, access)
+        visible = {
+            item["id"]
+            for rows in (joined, available["categories"])
+            for _, item in layout.flatten(rows)
+        }
+        # Send relative order of authorized entries only, never hidden counts.
+        result["order"] = [
+            item["id"] for _, item in layout.flatten(groups) if item["id"] in visible
+        ]
+        if enrolled:
+            result["profile"] = await self.db(read_profile)
+            result["interests"] = any(r.get("selfAssignable") is True for r in roles)
+        result["enrolled"] = enrolled
+        result["withheld"] = withheld
+        result["available"] = available
+        return 200, result
+
     async def handle(self, actor, action, b):
         now = int(time.time() * 1000)
+        if action == "communitySave":
+            if not ranks.active(await self.api.get_userinfo_by_id(actor)):
+                return ranks.DENY
+            return await self.db(save_profile, actor, b)
         if action in policy.ACTIONS:
             return await policy.layout.handle(self, actor, b)
         if action in ranks.ACTIONS:
-            return await ranks.handle(self, actor, b)
+            status, result = await ranks.handle(self, actor, b)
+            # Owner settings must not rely on the independently throttled sidebar.
+            if action == "roleState" and status == 200 and result.get("owner"):
+                result["profile"] = await self.db(read_profile)
+            return status, result
         if (
             actor
             and action not in links.MEMBER

@@ -15,6 +15,7 @@ from synapse.types import UserID
 
 ACTIONS = ("roleState", "roleEdit", "serverRoster", "creationAccess")
 RIGHTS = ("roles", "assign", "directory", "audit", "missions", "organizations")
+KINDS = ("legacy", "membership", "supplementary", "vanity")
 STARTERS = {
     "Member": "#6CD5A9",
     "Recruit": "#78BFFA",
@@ -71,12 +72,34 @@ def initialize(tx):
     )
 
 
+# The previous bridge parses this TEXT field directly with json.loads. A bare
+# JSON list here would let it silently ignore minimums and rank vanity badges.
+# This versioned envelope is mandatory from the first typed role onward.
+POLICY_V2 = "HF-POLICY/2\n"
+
+
+def store_policy(tx, roles):
+    tx.execute("SELECT definitions FROM hail_role_policy WHERE singleton=1")
+    current = tx.fetchone()[0]
+    typed = current.startswith(POLICY_V2) or any(
+        role.get("kind", "legacy") != "legacy" or role.get("selfAssignable")
+        for role in roles
+    )
+    tx.execute(
+        "UPDATE hail_role_policy SET definitions=? WHERE singleton=1",
+        ((POLICY_V2 if typed else "") + json.dumps(roles),),
+    )
+
+
 def policy(tx):
     tx.execute(
         "SELECT owner,revision,definitions FROM hail_role_policy WHERE singleton=1"
     )
     owner, rev, data = tx.fetchone()
-    return owner, rev, json.loads(data)
+    definitions = json.loads(data.removeprefix(POLICY_V2))
+    if not isinstance(definitions, list) or len(definitions) < len(STARTERS):
+        raise ValueError("Invalid community role policy")
+    return owner, rev, definitions
 
 
 def record(tx, actor, op, detail):
@@ -95,6 +118,11 @@ def accepted(tx, account, starter, issuer):
     record(tx, issuer, "invitation", account + " · " + (starter or "no role"))
 
 
+def enrolled(tx, account):
+    tx.execute("SELECT 1 FROM hail_people WHERE account=?", (account,))
+    return tx.fetchone() is not None
+
+
 def assigned(tx, account):
     tx.execute("SELECT role_name FROM hail_member_roles WHERE account=?", (account,))
     return {row[0] for row in tx.fetchall()}
@@ -103,12 +131,24 @@ def assigned(tx, account):
 def authority(owner, actor, roles, ids):
     if actor == owner:
         return -1, set(RIGHTS)
-    rank = len(roles) - 1
+    # Membership controls precedence, even over an earlier legacy role. Badges
+    # and interests never move a delegate up the management hierarchy.
+    fallback = len(roles) - 1
+    membership = None
     access = set()
     for index, role in enumerate(roles):
-        if role["id"] in ids:
-            rank = min(rank, index)
+        if role["id"] not in ids or role.get("selfAssignable"):
+            continue
+        kind = role.get("kind", "legacy")
+        if kind == "membership" and membership is None:
+            membership = index
+        elif kind == "legacy":
+            fallback = min(fallback, index)
+        if kind in ("legacy", "membership"):
             access.update(role["permissions"])
+        elif kind == "supplementary":
+            access.update(set(CREATION.values()).intersection(role["permissions"]))
+    rank = membership if membership is not None else fallback
     if "assign" in access:
         access.add("directory")
     return rank, access
@@ -289,6 +329,8 @@ def _snapshot(tx, actor, admin):
         "actor": actor,
         "owner": actor == owner,
         "initialized": bool(owner),
+        "roleKinds": True,
+        "enrolled": enrolled(tx, actor),
         "canSetup": not owner and admin,
         "access": sorted(access),
         "rank": rank,
@@ -467,7 +509,7 @@ def folded(name):
 
 
 def valid_role(value, roles, rid):
-    if not isinstance(value, dict) or set(value) != {
+    if not isinstance(value, dict) or set(value) - {"kind", "selfAssignable"} != {
         "name",
         "icon",
         "color",
@@ -498,19 +540,107 @@ def valid_role(value, roles, rid):
         "#[0-9a-fA-F]{6}", value["color"]
     ):
         return False
+    kind = value.get("kind", "legacy")
+    pick = value.get("selfAssignable", False)
     return (
-        isinstance(perms, list)
+        kind in KINDS
+        and type(pick) is bool
+        and isinstance(perms, list)
         and all(p in RIGHTS for p in perms)
         and len(set(perms)) == len(perms)
+        and (kind != "vanity" or not perms)
+        and (kind != "supplementary" or set(perms).issubset(CREATION.values()))
+        and (not pick or (kind in ("supplementary", "vanity") and not perms))
+    )
+
+
+def layout_compatible(tx, before, after, rid):
+    # Revalidate references to this id, including compound requirements.
+    # Editing an *unreferenced* id above a minimum can also change who gets
+    # in. Compare the qualifying set at every threshold, not just their union.
+    from hail_layout import ELEVATED, qualifying_memberships, valid_rules
+
+    proposed = {r["id"]: r for r in after}
+    minima = set()
+    tx.execute("SELECT rules FROM hail_layout")
+    for (raw,) in tx.fetchall():
+        for subject, row in json.loads(raw).items():
+            if subject.startswith("!hf.minimum:"):
+                minima.add(subject.partition(":")[2])
+            references = subject == rid or (
+                subject.startswith("!") and subject.partition(":")[2] == rid
+            )
+            if references and not valid_rules({subject: row}, proposed):
+                return False
+            if (
+                subject == rid
+                and proposed[rid].get("kind") == "supplementary"
+                and any(row.get(k) for k in ELEVATED)
+            ):
+                return False
+    return all(
+        set(qualifying_memberships(before, minimum))
+        == set(qualifying_memberships(after, minimum))
+        for minimum in minima
+    )
+
+
+def classification_error(tx, roles, previous, draft):
+    # Legacy clients replace entire drafts. Never interpret a missing field
+    # as a request to undo an explicit classification or end self-service.
+    if ("kind" in previous and "kind" not in draft) or (
+        previous.get("selfAssignable") and "selfAssignable" not in draft
+    ):
+        return 409, {"error": "Use a client that supports role kinds"}
+    rid = previous["id"]
+    if previous.get("selfAssignable") and not draft["selfAssignable"]:
+        if previous["kind"] != draft["kind"] or draft["permissions"]:
+            return 409, {"error": "Disable self-service separately first"}
+        # The same id must not become an ACL or rank credential while any
+        # self-picked grants survive. An unrelated set preserves source_id.
+        tx.execute(
+            "SELECT 1 FROM hail_member_roles WHERE role_name=? AND source_id='self' LIMIT 1",
+            (rid,),
+        )
+        if tx.fetchone():
+            return 409, {"error": "Remove self-picked assignments first"}
+    if draft.get("kind") == "membership" and previous.get("kind") != "membership":
+        memberships = {r["id"] for r in roles if r.get("kind") == "membership"}
+        tx.execute(
+            "SELECT DISTINCT b.role_name FROM hail_member_roles a "
+            "JOIN hail_member_roles b ON a.account=b.account WHERE a.role_name=?",
+            (rid,),
+        )
+        if any(row[0] in memberships for row in tx.fetchall()):
+            return 409, {"error": "Resolve overlapping memberships first"}
+    return None
+
+
+def self_choices(tx, roles):
+    protected = layout_protected(tx)
+    return {
+        r["id"]
+        for r in roles
+        if r.get("selfAssignable") is True
+        and r.get("kind") in ("supplementary", "vanity")
+        and not r["permissions"]
+        and r["id"] not in STARTERS
+        and r["id"] not in protected
+    }
+
+
+def delegable(role):
+    return (
+        role.get("kind", "legacy") == "legacy"
+        and not role.get("selfAssignable")
+        and not role["permissions"]
     )
 
 
 def editable(role, index, rank, owner):
     # Protected roles cannot be moved, edited or granted by delegates, even
     # if their own highest cosmetic role happens to be above one.
-    return role["id"] not in STARTERS and (
-        owner or (index > rank and not role["permissions"])
-    )
+    return role["id"] not in STARTERS and (owner or (index > rank and delegable(role)))
 
 
 def write(tx, actor, admin, b):
@@ -531,6 +661,7 @@ def write(tx, actor, admin, b):
         "move": {"id", "index"},
         "delete": {"id"},
         "set": {"account", "roles"},
+        "self": {"roles"},
     }
     if (
         not isinstance(op, str)
@@ -568,11 +699,14 @@ def write(tx, actor, admin, b):
         if not tx.rowcount:
             return STALE
         detail = account
-    elif op == "set":
-        if "assign" not in access or account in (actor, owner):
+    elif op in ("set", "self"):
+        if op == "self":
+            account = actor
+            if not owner or not enrolled(tx, actor):
+                return DENY
+        elif "assign" not in access or account in (actor, owner):
             return DENY
-        tx.execute("SELECT account FROM hail_people WHERE account=?", (account,))
-        if not tx.fetchone():
+        elif not enrolled(tx, account):
             return MISSING
         selection = b["roles"]
         if (
@@ -582,21 +716,25 @@ def write(tx, actor, admin, b):
                 for x in selection
             )
             or len(set(selection)) != len(selection)
+            or sum(by_id[x].get("kind") == "membership" for x in selection) > 1
         ):
             return BAD
         before = assigned(tx, account)
         after = set(selection)
-        target_rank, target_rights = authority(owner, account, roles, before)
-        if not me and (
-            target_rank <= rank
-            or target_rights
-            or (before | after) & layout_protected(tx)
-            or any(
-                r["id"] in after and (i <= rank or r["permissions"])
+        if op == "self":
+            choices = self_choices(tx, roles)
+            if not after <= choices:
+                return DENY
+            after |= before - choices
+        elif not me:
+            # Check removals as well as grants. In particular a membership
+            # can outrank the actor even if the target has no permissions.
+            affected = before | after
+            if affected & layout_protected(tx) or any(
+                r["id"] in affected and (i <= rank or not delegable(r))
                 for i, r in enumerate(roles)
-            )
-        ):
-            return DENY
+            ):
+                return DENY
         if before == after:
             return STALE
         for role_id in before - after:
@@ -607,7 +745,7 @@ def write(tx, actor, admin, b):
         for role_id in after - before:
             tx.execute(
                 "INSERT INTO hail_member_roles VALUES (?,?,?)",
-                (account, role_id, "manual"),
+                (account, role_id, "self" if op == "self" else "manual"),
             )
         detail = (
             account
@@ -620,6 +758,7 @@ def write(tx, actor, admin, b):
     else:
         if "roles" not in access:
             return DENY
+        original = roles.copy()
         boundary = len(roles) - len(STARTERS)
         if op != "create":
             if not isinstance(rid, str) or rid not in by_id:
@@ -633,7 +772,7 @@ def write(tx, actor, admin, b):
             draft = b["role"]
             if not valid_role(draft, roles, rid):
                 return BAD
-            if draft["permissions"] and not me:
+            if not me and not delegable(draft):
                 return DENY
             if op == "create":
                 if boundary >= 64:
@@ -641,6 +780,9 @@ def write(tx, actor, admin, b):
                 rid = secrets.token_hex(12)
                 roles.insert(0 if me else boundary, {"id": rid, **draft})
             else:
+                error = classification_error(tx, roles, previous, draft)
+                if error:
+                    return error
                 roles[index] = {"id": rid, **draft}
             detail = (
                 (previous["name"] + " → " if op == "update" else "")
@@ -648,6 +790,11 @@ def write(tx, actor, admin, b):
                 + " · "
                 + (", ".join(draft["permissions"]) or "no permissions")
             )
+            if "kind" in draft:
+                detail += " · " + draft["kind"]
+                detail += " · self-service " + (
+                    "on" if draft.get("selfAssignable") else "off"
+                )
         elif op == "move":
             pos = b["index"]
             if type(pos) is not int or pos < 0 or pos >= boundary:
@@ -655,7 +802,7 @@ def write(tx, actor, admin, b):
             if pos <= rank or (
                 not me
                 and any(
-                    r["permissions"] or r["id"] in protected
+                    not delegable(r) or r["id"] in protected
                     for r in roles[min(index, pos) : max(index, pos) + 1]
                 )
             ):
@@ -668,10 +815,11 @@ def write(tx, actor, admin, b):
             tx.execute("DELETE FROM hail_member_roles WHERE role_name=?", (rid,))
             detail = f"{previous['name']} · removed from {tx.rowcount} members"
             roles.pop(index)
-        tx.execute(
-            "UPDATE hail_role_policy SET definitions=? WHERE singleton=1",
-            (json.dumps(roles),),
-        )
+        if op in ("move", "update") and not layout_compatible(tx, original, roles, rid):
+            return 409, {
+                "error": "Review affected channel rules before changing this role"
+            }
+        store_policy(tx, roles)
     record(tx, actor, op, detail)
     return _snapshot(tx, actor, admin)
 

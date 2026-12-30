@@ -5,14 +5,19 @@ import simdUrl from "@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url";
 import tailUrl from "./fanTail.worklet.ts?worker&url";
 
 // Load only on explicit mic selection. Nothing here connects to the speakers.
-export async function prepareFanFilter(onFailure: () => void) {
+export async function prepareFanFilter(onFailure: () => void, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const ctx = new AudioContext({
     sampleRate: 48000,
     latencyHint: "interactive",
   });
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     void ctx.close().catch(() => {});
   };
+  signal?.addEventListener("abort", close, { once: true });
   try {
     const lib = import("@sapphi-red/web-noise-suppressor");
     const [{ RnnoiseWorkletNode }, wasmBinary] = await Promise.all([
@@ -22,6 +27,7 @@ export async function prepareFanFilter(onFailure: () => void) {
       ctx.audioWorklet.addModule(tailUrl),
       ctx.resume(),
     ]);
+    signal?.throwIfAborted();
     if (
       ctx.sampleRate !== 48000 ||
       ctx.state !== "running" ||
@@ -79,5 +85,7 @@ export async function prepareFanFilter(onFailure: () => void) {
   } catch (error) {
     close();
     throw error;
+  } finally {
+    signal?.removeEventListener("abort", close);
   }
 }

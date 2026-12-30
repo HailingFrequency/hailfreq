@@ -1,5 +1,7 @@
 # Packaged Linux first-run, Matrix login and ship radio tests
 
+These checks are for contributors building from source. For a normal desktop install, use the [first radio check guide](../../../docs/GETTING_STARTED.md). To test with your own group, start with the [development Lounge](../matrix/README.md).
+
 From the repository root on Nobara x86-64:
 
 ```sh
@@ -10,7 +12,7 @@ Omit the revision for `HEAD`. Use a trusted commit or reviewed `git write-tree` 
 
 The script exports the committed client, copies dependencies into scratch and runs `npm run build` and `electron-builder --linux dir --publish never`. It downloads the locked Electron ZIP from GitHub and checks it against the installed Electron package's SHA-256 list. To reuse a local archive instead, set `ELECTRON_ZIP` to its **absolute** path. No installed Electron binary or Playwright browser download is necessary. The scratch build is removed on exit.
 
-The test checks the five `afterPack` fuses, then runs two copies of `release/linux-unpacked/hailfreq-client` in one private virtual Wayland session. Bubblewrap isolates the network (loopback only), PID tree, devices, runtime directory and homes. Each process has its own temporary user-data directory. Playwright connects to the renderers via private CDP, not the disabled Node inspector. The test checks the ASAR URL, preload version IPC, empty settings, profile-specific storage across reloads and independent first-run form state. It never submits the form. A successful run ends with `PASS: two packaged clients, isolated profiles, preload IPC and first-run UI`.
+The test checks the five `afterPack` fuses, then runs two copies of `release/linux-unpacked/hailfreq-client` in one private virtual Wayland session. Bubblewrap isolates the network (loopback only), PID tree, devices, runtime directory and homes. Each process has its own temporary user-data directory. Playwright connects to the renderers via private CDP, not the disabled Node inspector. The test checks the ASAR URL, preload version IPC, empty settings, profile-specific storage across reloads and independent first-run form state. It never submits the form. The first-run and login drivers use `busctl` inside the private lab bus to ask KWin to close the native window. A second launch with the same profile must exit promptly, restore the original window and preserve renderer state. The login exercise also compares the saved Matrix device and login count before and after reopening. A successful run ends with `PASS: two packaged clients, isolated profiles, preload IPC and first-run UI`.
 
 The sandbox also needs `dbus-run-session`, `dbus-uuidgen`, GNOME Keyring and libsecret. It uses a private session bus and temporary login keyring, **not the user's wallet**. With the libsecret backend selected, it saves a randomly generated test envelope through the real preload IPC, verifies no plaintext fallback file, checks profile separation, restarts the first process, loads the envelope and clears it. No Matrix credentials from a real account are used.
 

@@ -11,7 +11,7 @@
  * handles E2EE/voice.
  *
  * Usage:  node scripts/join-invited-nets.mjs <homeserver> <user> <password>
- * e.g.    node scripts/join-invited-nets.mjs https://rpk.chat tester2 'R2zAbpmv0A4B9wVe'
+ * Use only disposable lab accounts. Never put real credentials in shell history.
  */
 import { createClient } from "matrix-js-sdk";
 

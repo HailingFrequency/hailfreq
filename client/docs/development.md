@@ -1,39 +1,43 @@
-# Hailfreq Client — Development
+# Desktop development
 
-## Setup
+## Run the app from source
 
-```bash
-npm ci
-npm run dev           # Vite dev server + Electron with HMR
-npm run test:unit     # Vitest unit tests
-npm run test:e2e      # Playwright E2E (requires Plan 1 server stack)
-npm run lint          # TypeScript strict-check (no emit)
+Start with the [desktop checks](../README.md#run-the-desktop-checks). Stay in `client/` for the commands below. Use an x64 Linux or Windows desktop with a separate OS account or disposable VM so you don't open your everyday profile. Run as a regular user with the Electron sandbox enabled.
+
+The install step skips dependency scripts. After each clean install, fetch the pinned Electron runtime and prepare the native helpers for your OS:
+
+```sh
+node node_modules/electron/install.js
+node scripts/prepare-native.mjs
+npm run dev
 ```
 
-## Layout
+Vite starts Electron and reloads the renderer as you edit. A fresh profile should show **Welcome to Hailfreq**. You can check that screen without signing in. Closing the window hides it in the tray. Choose **Quit** from the tray menu to exit.
 
-- `src/main/` — Electron main process (Node.js)
-- `src/preload/` — Bridge between main and renderer
-- `src/renderer/` — React UI (browser context with contextIsolation)
-- `src/shared/` — Types shared between main and renderer
-- `tests/unit/` — Pure-TS unit tests (no Electron runtime)
-- `tests/e2e/` — Playwright tests driving the built app against a live Synapse
+For sign-in tests, use a disposable account on a test homeserver with HTTPS. On Linux, unlock the desktop keyring first. Keep `HAILFREQ_TEST` unset for development and packaging. Test mode can expose session data to the renderer and allow plaintext credentials in an unpackaged app.
 
-## E2E prerequisites
+## Find the code
 
-The E2E suite spins up Plan 1's server (`server/` in the repo root). You'll need:
+- [AppState.tsx](../src/renderer/AppState.tsx) handles server selection and sign-in. [Home.tsx](../src/renderer/screens/Home.tsx) brings together the Lounge and Operations.
+- [Matrix](../src/renderer/matrix/) handles rooms and encryption. For SDK changes, check [crypto.ts](../src/renderer/matrix/crypto.ts) against the types installed from [the lockfile](../package-lock.json).
+- [Voice](../src/renderer/voice/) handles connections and push-to-talk.
 
-- `podman` + `podman-compose` (or `docker compose`)
-- The first-time rootless-podman uid 991 ownership fix may be required — see `server/docs/troubleshooting.md`
+On Wayland, the [native hold-key listener](../src/main/nativeKeyListener.ts) is unavailable and ordinary nets can't check window focus. A global toggle can transmit in another app. [Ship radio shortcuts](../radio/matrix/README.md#push-to-talk-while-playing) won't activate there with focus restrictions enabled.
 
-## Adding a new IPC channel
+## Add an IPC channel
 
-1. Add the channel definition to `src/shared/ipc.ts`
-2. Implement the handler in `src/main/ipc.ts`
-3. Call from renderer via `window.hailfreq.invoke("channel-name", ...args)`
+For an example, trace `focus:get` from [FocusedAppPttSettings.tsx](../src/renderer/screens/FocusedAppPttSettings.tsx) to the main process.
 
-Type safety flows end-to-end — the renderer call site won't compile if the channel doesn't exist or args don't match.
+1. Define the argument tuple and result in `IpcChannels` in [shared/ipc.ts](../src/shared/ipc.ts).
+2. Register a handler in [main/ipc.ts](../src/main/ipc.ts). Check the sender, input and required permissions at runtime. TypeScript types alone cannot validate incoming messages.
+3. Call `window.hailfreq.invoke` from the renderer. The [preload bridge](../src/preload/index.ts) already handles typed requests. For a new event subscription, update the bridge and [window types](../src/shared/types.ts), and return a function that removes the listener.
 
-## matrix-js-sdk caveats
+Keep [context isolation and sandboxing](../src/main/window.ts) enabled. Test both accepted and rejected inputs. Main and preload code have a [separate TypeScript config](../tsconfig.node.json) that `npm run lint` does not use.
 
-The crypto API surface has changed across recent matrix-js-sdk versions. If a method signature in `src/renderer/matrix/crypto.ts` doesn't match what your installed version exposes, check Element Web's source (https://github.com/element-hq/element-web) for the current reference patterns — they upgrade matrix-js-sdk frequently and their dialogs are the canonical examples.
+## Integration tests
+
+For Linux, see the [packaged desktop tests](../radio/packaged/README.md) for first launch, saved sessions and radio. They use isolated profiles and test a packaged directory from a specified Git revision, not uncommitted edits or AppImage mounting. The [Matrix radio lab](../radio/matrix/README.md#reproduce-on-linux) exercises the radio in Chromium instead.
+
+`npm run test:e2e` points to an older [Playwright suite](../tests/e2e/), not a CI check. Its [server helper](../tests/e2e/helpers/synapse.ts) uses HTTP on `localhost`, which the current [address parser](../src/renderer/matrix/inviteLinks.ts) rejects. The specs also disable the Electron sandbox and some scenarios can skip. Don't use this suite to verify a release.
+
+If you're maintaining those fixtures, use a disposable Linux VM. They expect a built app, a graphical session, rootless Podman with `podman compose` and, for voice, the local image `localhost/hailfreq/livekit-auth:local`. The helper creates and removes containers and volumes with predictable names. Docker Compose alone won't work.

@@ -1,8 +1,9 @@
-import { useState, useLayoutEffect, useRef } from "react";
+import { useState, useLayoutEffect, useRef, useId } from "react";
 import { InviteSummary } from "./InviteLinks";
 import type { Received } from "../matrix/inviteLinks";
 import { Button } from "./Button";
 import { Input } from "./Input";
+import { requestName } from "./requestName";
 import {
   registration,
   validReceipt,
@@ -58,6 +59,10 @@ export function RequestAccess({
   const [saved, setSaved] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const usernameHint = useId();
+  const draft = requestName(username, display);
+  const nameError = username && draft.error;
+  const canApply = !draft.error && (!policy.requireNote || !!note.trim());
   const server = { url };
   const state = result?.state;
   const active =
@@ -75,14 +80,18 @@ export function RequestAccess({
     }
   }
   async function submit() {
+    if (!canApply) return;
     const data = await registration(server, {
       action: "apply",
       ...(invitation ? { invite: invitation.code } : {}),
-      username,
-      display: display.trim(),
+      username: draft.username,
+      display: draft.display,
       note: note.trim(),
     });
-    if (data.username !== username || (!invitation && data.state !== "pending"))
+    if (
+      data.username !== draft.username ||
+      (!invitation && data.state !== "pending")
+    )
       throw Error("Unexpected account name. Contact a server administrator.");
     setResult({
       receipt: data.receipt,
@@ -199,12 +208,22 @@ export function RequestAccess({
                   aria-label="Username"
                   autoComplete="off"
                   required
-                  maxLength={32}
+                  aria-invalid={!!nameError}
+                  aria-describedby={usernameHint}
                   disabled={busy}
-                  hint="2–32 characters. Start with a lowercase letter. Use a–z, 0–9, dots, underscores or hyphens."
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                 />
+                <div id={usernameHint} aria-live="polite">
+                  {nameError ? (
+                    <p className="text-rose-400">{nameError}</p>
+                  ) : (
+                    <small>
+                      2–32 characters. Start with a letter. Use A–Z, a–z, 0–9,
+                      dots, underscores or hyphens. Your login ID is lowercase.
+                    </small>
+                  )}
+                </div>
                 <Input
                   label="Display name (optional)"
                   autoComplete="off"
@@ -213,6 +232,14 @@ export function RequestAccess({
                   disabled={busy}
                   onChange={(e) => setDisplay(e.target.value)}
                 />
+                <div role="status" aria-atomic="true">
+                  {!draft.error && (
+                    <div className="reg-box">
+                      <p>Login ID: <bdi>{draft.username}</bdi></p>
+                      <p>Display name: <bdi>{draft.display}</bdi></p>
+                    </div>
+                  )}
+                </div>
                 <Input
                   label={
                     "Message to administrators" +
@@ -235,13 +262,7 @@ export function RequestAccess({
               </>
             )}
             <Button
-              disabled={
-                busy ||
-                (resume
-                  ? !validReceipt(receipt)
-                  : !/^[a-z][a-z0-9._-]{1,31}$/.test(username) ||
-                    (policy.requireNote && !note.trim()))
-              }
+              disabled={busy || (resume ? !validReceipt(receipt) : !canApply)}
               type="submit"
             >
               {busy ? "Working…" : resume ? "Check status" : "Submit request"}
@@ -369,8 +390,10 @@ export function RequestAccess({
         )}
         {state === "created" && (
           <p>
-            Sign in with your new password. Room invitations are separate from
-            account approval.
+            Sign in with your new password. Community membership is separate.
+            If you’re not a member yet, ask the community owner for an invitation.
+            Members can use Browse channels in the Lounge to join rooms they can
+            access. Accept any direct room invitations separately.
           </p>
         )}
         {deliveryWarning && (

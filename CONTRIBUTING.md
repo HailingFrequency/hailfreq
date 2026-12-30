@@ -1,85 +1,44 @@
-# Contributing to Hailfreq
+# Contributing to Hailing Frequency
 
-Thanks for the interest. Hailfreq is a small project and most decisions go through a single maintainer, but contributions are welcome — especially bug reports, focused feature PRs, and documentation improvements.
+If a setup step left you guessing, tell us where you got stuck or send a clearer version. You don't need to run a server to help with docs or desktop unit tests.
 
-## Before you start
+**Found a security issue?** Please use the [private reporting instructions](SECURITY.md) instead of opening a public issue or pull request.
 
-1. **Open an issue first** for non-trivial work. Spend 5 minutes describing what you want to change and why. Saves both of us from a wasted afternoon.
-2. **Read the design specs** in [`docs/superpowers/specs/`](docs/superpowers/specs/) for the area you're touching. Hailfreq has a strong design discipline — knowing the threat model and the architectural shape matters.
-3. **Read the relevant plan** in [`docs/superpowers/plans/`](docs/superpowers/plans/). Each major feature has a plan doc with task-by-task implementation notes.
+## Where to start
 
-## What's most welcome
+- [Report a bug](https://github.com/HailingFrequency/hailfreq/issues/new?template=bug.yml). Include the download filename or source commit, your OS and version, what you did, what you expected and what happened. On Linux, mention X11 or Wayland, especially for shortcut problems.
+- For a small docs fix, find the guide in [docs](docs/), edit the page, preview it and check its links. You can open a pull request directly.
+- For non-trivial work, [open an issue](https://github.com/HailingFrequency/hailfreq/issues/new/choose) first. Describe who runs into the problem and how you'd like the app to behave. Translations are welcome, but we haven't set up a translation workflow yet.
 
-- **Bug fixes with regression tests.** If you find a bug, add a vitest unit test that fails before your fix and passes after.
-- **Documentation improvements.** Especially the public README, getting-started guides, and self-hosting instructions.
-- **Polish PRs against the deferred items.** The deferred list lives in `docs/superpowers/specs/` known-limitations sections; small fixes against those are easy yes votes.
-- **Translations.** Not currently set up but would be welcome — open an issue first.
+Use made-up names and data in examples and screenshots. Keep raw logs, private server details, messages, invitations, registration receipts, tokens and recovery keys out of public posts and commits.
 
-## What's a hard sell
+## Before you write code
 
-- **Architectural rewrites.** The codebase is the way it is because of specific design decisions; if you want to change the architecture, the conversation starts with the spec, not the code.
-- **Feature additions to areas marked "out of scope"** in the spec. Voice messages, video calls, file sync, bots, public room directory — these are intentionally not in scope. The reasons are in §10 of the design spec.
-- **Dependencies on new third-party services.** Hailfreq is meant to run on infrastructure the operator controls. New SaaS dependencies need a strong justification.
+Read the relevant [design specs](docs/superpowers/specs/) and [implementation plans](docs/superpowers/plans/). They explain earlier decisions. Check the current code and [security model](SECURITY.md#threat-model) before relying on them for behavior or setup.
 
-## Dev setup
+For a significant feature, write a design doc under `docs/superpowers/specs/`. Discuss architecture changes before starting a rewrite. Voice messages, video calls, file sync, bots and a public room directory are [out of scope](docs/superpowers/specs/2026-05-26-hailfreq-design.md#10-out-of-scope-intentional). New dependencies on hosted services need a strong justification because communities should be able to run Hailfreq on infrastructure they control.
 
-The repo has two layers:
+## Making a change
 
-- **`client/`** — Electron + React + TypeScript desktop app
-- **`server/`** — Docker Compose kit (Synapse + LiveKit + coturn + Caddy + livekit-auth)
+Fork the repository and create a branch from `master`. Keep each pull request to one logical change.
 
-### Client dev loop
+- **Desktop:** Follow the [client setup](client/README.md). For a bug fix, add a [Vitest test](client/tests/unit/) that fails before the fix and passes afterward. Run the type check, unit suite and build before submitting client code.
+- **Server:** See the [server guide](server/README.md) and the [voice authorization service](server/livekit-auth/README.md). Test changes on a disposable setup, never on a community's live server.
 
-See [`client/README.md`](client/README.md) for the full dev setup. Quick start:
+### Code and commits
 
-```bash
-cd client
-npm ci
-npm run dev          # development with HMR
-npm run build        # production build
-npm run dist:linux   # AppImage installer
-npm run dist:windows # NSIS installer
-npx vitest run       # unit tests
-```
+- Use strict TypeScript. Don't use `any` or implicit casts. Explain unavoidable type workarounds inline.
+- Update React state immutably and use helpers such as `patchServer` for engine state. Keep decisions in pure functions so you can test them separately.
+- Aim for 200 to 400 lines per file, with a maximum of 800. Split new responsibilities into separate files.
 
-The client is Vite-bundled (renderer + main + preload as three separate Vite targets). Electron 42 with LiveKit 2.x and matrix-js-sdk 35.x.
+Use Conventional Commits: `client(area): summary`, `server: summary`, `docs: summary` or `test: summary`. Explain why in the body. Leave out AI co-author trailers. Include emoji only if requested.
 
-### Server dev loop
+## Opening a pull request
 
-See [`server/README.md`](server/README.md). The kit is Docker Compose plus a `Makefile` that wraps the common operations. Operators run it; contributors don't usually need to.
+Target `master`. Explain what changed and why, and link the issue (`Closes #123` if the change resolves it). Include a redacted screenshot for UI changes.
 
-## Code conventions
+Make sure the relevant tests and build pass. List your results and anything you couldn't test. [CI](.github/workflows/ci.yml) checks desktop types and unit tests on Linux, but doesn't build installers.
 
-- **TypeScript strict mode.** No `any`, no implicit casts. The few `as never` / `as unknown` escapes are for LiveKit overload mismatches and are documented inline.
-- **Immutability for state.** React state goes through immutable spreads; engine state goes through helpers like `patchServer`.
-- **Files focused, generally 200–400 lines, 800 max.** New responsibilities mean new files.
-- **Pure functions for testable logic.** The decision functions (focusGate, audio relay teardown, share dedupe) are all pure for a reason — they're trivially testable.
-- **Each significant feature gets a design doc** under `docs/superpowers/`. Plans 1 through 8c are the precedent.
-- **Conventional Commits** for the subject line: `client(area): summary`, `server: summary`, `docs: summary`, `test: summary`. Body explains the why.
-- **No noise in commits.** Don't include emoji unless the user explicitly asked for them; don't include "Co-Authored-By: Claude" or similar attribution lines.
+For user-facing changes, add a short entry under [Unreleased](CHANGELOG.md#unreleased). Note whether it affects the desktop, server kit or both. Move entries to the appropriate release when the download is available.
 
-## Pull requests
-
-- One logical change per PR. If you find a related-but-different issue while working, open a separate PR for it.
-- Reference the issue you're closing (`Closes #N`).
-- Describe the change in plain English in the PR body. Don't make me read the diff to figure out what you were trying to do.
-- Tests pass. Build is green. If the PR touches UI, post a screenshot.
-- Review may be slow. Sorry; one-maintainer projects are like that.
-
-## Reporting bugs
-
-[GitHub Issues](../../issues) with the **Bug report** template. Include:
-
-- Hailfreq version (find in Settings → About, or the installer filename)
-- OS + version
-- Steps to reproduce — ideally a minimal repro
-- What you expected vs what actually happened
-- Console output if there's an error
-
-## Reporting security issues
-
-Don't. See [`SECURITY.md`](SECURITY.md) for the private disclosure channel.
-
-## Code of conduct
-
-Be decent. Disagree without being a jerk. Take disagreements off-thread if they're getting heated. The maintainer reserves the right to close PRs/issues that don't meet that bar.
+One maintainer handles most reviews, so replies can take time. Keep criticism about the work and take heated disagreements off the thread. The maintainer may close issues or pull requests that don't meet that standard.

@@ -1,13 +1,12 @@
 name: Publish livekit-auth image
 
+# Desktop tags and edits to this file alone must never push a server image.
 on:
   push:
     branches: [master]
     paths:
       - 'server/livekit-auth/**'
-      - '.github/workflows/publish-livekit-auth.yml'
     tags:
-      - 'v*'
       - 'kit-v*'
   workflow_dispatch:
 

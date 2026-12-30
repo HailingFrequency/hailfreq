@@ -31,6 +31,30 @@ export function validRoomId(id: string) {
   return typeof id === "string" && id.length <= 255 && roomId.test(id);
 }
 
+// Both legacy channels and dedicated radio rooms are created without a room
+// type. Require the immutable creation state, not an absence of invite flags:
+// accepting a DM replaces m.room.member but keeps its direct room type.
+export function hasCircuitCreation(room: Room) {
+  const create = room.currentState.getStateEvents(EventType.RoomCreate, "");
+  const content = create?.event?.content ?? create?.getContent?.();
+  return (
+    !!content &&
+    !create?.isRedacted?.() &&
+    (typeof content.room_version === "string" || typeof content.creator === "string") &&
+    content.type === undefined &&
+    !Object.hasOwn(content, "org.hailfreq.direct")
+  );
+}
+
+// Another ship normally has no local room. Never treat a known direct room
+// as an unseen crew just because the commander left it.
+export function possibleRemoteCrew(client: MatrixClient, id: string) {
+  const room = client.getRoom(id);
+  if (!room) return true;
+  const membership = room.getMyMembership();
+  return membership !== "join" && membership !== "invite" && hasCircuitCreation(room);
+}
+
 // Another ship's room is intentionally invisible to the commander. Offer to
 // copy a single unambiguous ID, never to guess one or overwrite a filled seat.
 export function remoteCrewFills(rows: SeatInput[], myShip: string) {
@@ -58,6 +82,7 @@ export function matchesCircuit(room: Room, members: string[]) {
     !validRoomId(room.roomId) ||
     room.isSpaceRoom() ||
     room.getMyMembership() !== "join" ||
+    !hasCircuitCreation(room) ||
     room.getJoinedMemberCount() !== members.length ||
     room.getInvitedMemberCount() !== 0 ||
     state.getStateEvents(EventType.RoomEncryption, "")?.getContent()
@@ -232,8 +257,7 @@ function prepareStations(
     throw new StationSetupError("Roster cannot exceed 256 members");
   if (new Set(omitted.map((entry) => entry.userId)).size !== omitted.length)
     throw new StationSetupError("Duplicate operator in pending roster");
-  const { own, crew, orders } = circuitAudiences(rows, me);
-  const command = orders.length > 0;
+  const command = circuitAudiences(rows, me).orders.length > 0;
   if (
     command &&
     (!validRoomId(ordersId) || [organizationId, operationId].includes(ordersId))
@@ -281,28 +305,9 @@ function prepareStations(
       status: "assigned",
     };
   });
-  // Only the commander's crew and orders are visible locally. Authorization
-  // checks the current room state for each operator on the server.
-  const myRoom = own && client.getRoom(own.circuitId);
-  if (!myRoom || !matchesCircuit(myRoom, crew))
-    throw new StationSetupError(
-      "Choose a private encrypted crew room with exactly your shipmates and you. Check that all invites are accepted.",
-    );
-  for (const { shipId, circuitId } of rows) {
-    if (shipId === own.shipId) continue;
-    const membership = client.getRoom(circuitId)?.getMyMembership();
-    if (membership === "join" || membership === "invite")
-      throw new StationSetupError(
-        `${shipId}: use a separate crew room without you or an invitation for you.`,
-      );
-  }
-  if (command) {
-    const ordersRoom = client.getRoom(ordersId);
-    if (!ordersRoom || !matchesCircuit(ordersRoom, orders))
-      throw new StationSetupError(
-        "Choose a private encrypted orders room with only you and the checked listeners. Check that all invites are accepted.",
-      );
-  }
+  const assigned = entries.slice();
+  const checkCircuits = () => validateCircuits(client, assigned, me, ordersId);
+  checkCircuits();
   for (const entry of omitted) {
     entries.push({
       ...entry,
@@ -313,7 +318,37 @@ function prepareStations(
       orders: false,
     });
   }
-  return { current, entries, command };
+  return { current, entries, command, checkCircuits };
+}
+
+function validateCircuits(
+  client: MatrixClient,
+  rows: SeatInput[],
+  me: string,
+  ordersId: string,
+) {
+  const { own, crew, orders } = circuitAudiences(rows, me);
+  // Only the commander's crew and orders are visible locally. Authorization
+  // checks the current room state for each operator on the server.
+  const myRoom = own && client.getRoom(own.circuitId);
+  if (!myRoom || !matchesCircuit(myRoom, crew))
+    throw new StationSetupError(
+      "Choose a private encrypted crew room with exactly your shipmates and you. Check that all invites are accepted.",
+    );
+  for (const { shipId, circuitId } of rows) {
+    if (shipId === own.shipId) continue;
+    if (!possibleRemoteCrew(client, circuitId))
+      throw new StationSetupError(
+        `${shipId}: use a separate crew room without you or an invitation for you.`,
+      );
+  }
+  if (orders.length) {
+    const ordersRoom = client.getRoom(ordersId);
+    if (!ordersRoom || !matchesCircuit(ordersRoom, orders))
+      throw new StationSetupError(
+        "Choose a private encrypted orders room with only you and the checked listeners. Check that all invites are accepted.",
+      );
+  }
 }
 
 // Run the same local checks again on activation. Other ships are private:
@@ -411,7 +446,7 @@ export async function assignStations(
   rows: SeatInput[],
   ordersId: string,
 ) {
-  const { current, entries, command } = prepareStations(
+  const { current, entries, command, checkCircuits } = prepareStations(
     client,
     operationId,
     organizationId,
@@ -427,14 +462,17 @@ export async function assignStations(
   // Suspend a live deployment before changing its roster. A failed write must not
   // leave a new audience transmitting under the previous operation configuration.
   if (current.state === "active")
-    await send(operationId, OPERATION_EVENT, { ...current, state: "planning" });
+    await send(operationId, OPERATION_EVENT, { ...current, state: "planning", ordersId: null });
   await send(
     organizationId,
     "m.space.child",
     { via: [client.getDomain()] },
     operationId,
   );
+  // Sync may have resolved another ship's ID while a write was in flight.
+  checkCircuits();
   await send(operationId, ROSTER_EVENT, { entries });
+  checkCircuits();
   await send(operationId, OPERATION_EVENT, {
     ...current,
     organizationId,

@@ -18,51 +18,36 @@ export function createTray(getMainWindow: () => BrowserWindow | null): void {
   tray = new Tray(icon);
   tray.setToolTip("Hailfreq");
 
-  const buildMenu = () => {
+  const visible = (win: BrowserWindow) => win.isVisible() && !win.isMinimized();
+  const toggle = () => {
     const win = getMainWindow();
-    const isVisible = win?.isVisible() ?? false;
-    return Menu.buildFromTemplate([
-      {
-        label: isVisible ? "Hide Hailfreq" : "Show Hailfreq",
-        click: () => {
-          const w = getMainWindow();
-          if (!w) return;
-          if (w.isVisible()) {
-            w.hide();
-          } else {
-            w.show();
-            w.focus();
-          }
-          // Rebuild menu to reflect new visibility state
-          tray?.setContextMenu(buildMenu());
-        },
-      },
-      { type: "separator" },
-      {
-        label: "Quit",
-        click: () => {
-          isQuitting = true;
-          app.quit();
-        },
-      },
-    ]);
+    if (!win || win.isDestroyed() || isQuitting) return;
+    if (visible(win)) win.hide();
+    else showWindow(win);
   };
+  const refresh = () => {
+    const win = getMainWindow();
+    if (!win || win.isDestroyed() || isQuitting) return;
+    tray?.setContextMenu(Menu.buildFromTemplate([
+      { label: visible(win) ? "Hide Hailfreq" : "Show Hailfreq", click: toggle },
+      { type: "separator" },
+      { label: "Quit", click: () => { markQuitting(); app.quit(); } },
+    ]));
+  };
+  // Native close and shortcut launches also change visibility outside the tray.
+  const win = getMainWindow();
+  win?.on("show", refresh);
+  win?.on("hide", refresh);
+  win?.on("minimize", refresh);
+  win?.on("restore", refresh);
+  refresh();
+  tray.on("click", toggle);
+}
 
-  tray.setContextMenu(buildMenu());
-
-  // Left-click: toggle window visibility (Linux/Windows; macOS uses right-click)
-  tray.on("click", () => {
-    const w = getMainWindow();
-    if (!w) return;
-    if (w.isVisible()) {
-      w.hide();
-    } else {
-      w.show();
-      w.focus();
-    }
-    // Rebuild context menu to keep Show/Hide label in sync
-    tray?.setContextMenu(buildMenu());
-  });
+export function showWindow(win: BrowserWindow): void {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 
 export function destroyTray(): void {

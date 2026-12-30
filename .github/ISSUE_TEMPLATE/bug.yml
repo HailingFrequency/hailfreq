@@ -1,19 +1,23 @@
 name: Bug report
-description: Something is broken or behaving unexpectedly.
+description: Report a problem with the desktop client or server kit in a public issue.
 title: "[bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please fill in everything you can — vague reports are very hard to act on.
+        **This issue is public.** If you suspect a vulnerability, [report it privately](https://github.com/HailingFrequency/hailfreq/blob/master/SECURITY.md) instead.
+
+        Keep personal details, contact information, account IDs, private server addresses and invitations
+        out of the title, report and replies. Don't post raw logs, screenshots, configuration files,
+        passwords, tokens or recovery keys.
 
   - type: input
     id: version
     attributes:
       label: Hailfreq version
-      description: From Settings → About, or the installer filename (e.g., `0.1.0`)
-      placeholder: "0.1.0"
+      description: Give the client version, server kit tag or public development commit, whichever applies.
+      placeholder: Desktop v0.3.0 or kit-v0.3.1
     validations:
       required: true
 
@@ -34,9 +38,8 @@ body:
     id: what-happened
     attributes:
       label: What happened?
-      description: What did you do, and what went wrong?
-      placeholder: |
-        I clicked Share on the Allies net, picked my second monitor in the source picker, and instead of starting the share, the app crashed.
+      description: What did you notice, and how often does it happen?
+      placeholder: Each time I start monitoring a second net, the first one goes silent.
     validations:
       required: true
 
@@ -44,7 +47,7 @@ body:
     id: expected
     attributes:
       label: What did you expect to happen?
-      placeholder: The share to start and show 🔴 Sharing on the net row.
+      placeholder: I expected to hear both nets.
     validations:
       required: true
 
@@ -52,27 +55,22 @@ body:
     id: reproduce
     attributes:
       label: Steps to reproduce
-      description: A numbered list, minimal sequence. The more reproducible, the faster the fix.
+      description: List the steps you took. If it only happened once, share what you remember.
       placeholder: |
-        1. Sign in to test server
-        2. Monitor the Allies net
-        3. Click Share
-        4. Pick second monitor in picker
-        5. Click "Share" button — app crashes
+        1. Select Monitor on one net.
+        2. Wait until someone is speaking.
+        3. Select Monitor on a second net.
     validations:
       required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Console output / logs
-      description: |
-        Renderer console: View → Toggle Developer Tools → Console tab. Copy any red errors.
-        Main process logs: leave blank if unsure — we'll ask if needed.
-      render: text
+      label: Error summary
+      description: Describe any error in your own words. Don't paste console output or attach logs, including Game.log.
 
   - type: textarea
     id: notes
     attributes:
       label: Other context
-      description: Screenshots, related issues, anything else relevant.
+      description: Did a workaround help? You can also link to a related public issue.
