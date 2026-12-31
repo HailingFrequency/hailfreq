@@ -6,7 +6,7 @@ This guide follows the [v0.4.0-alpha.3 source](https://github.com/HailingFrequen
 - [Schedule an operation](#schedule-an-operation), [offer a ship](#personal-hangar-and-ship-offers) or [try a small operation](#try-a-small-operation).
 - [Set radio shortcuts](#push-to-talk-while-playing), [adjust your mix](#radio-mix) or [run the Linux checks](#reproduce-on-linux).
 
-For community invitations, reviewed registration, roles and managed channels, use the matching [development bridge](../../../server/bridge/README.md), not the separately published `kit-v0.3.1` archive. Build the [authorization service](../../../server/livekit-auth/README.md) from the same revision as the client. It uses your Matrix sign-in and needs access to Synapse. On the homeserver origin, Lounge voice uses `/lk-auth/token` and ship radio uses `/lk-auth/station`. The public LiveKit URL must work from every client. Use HTTPS/WSS outside the isolated lab. Read the [trust boundaries](#trust-boundaries) before testing. Don't use confidential speech.
+For community invitations, reviewed registration, roles and managed channels, use the matching [development bridge](../../../server/bridge/README.md), not the standalone server kit. Build the [authorization service](../../../server/livekit-auth/README.md) from the same revision as the client. It uses your Matrix sign-in and needs access to Synapse. On the homeserver origin, Lounge voice uses `/lk-auth/token` and ship radio uses `/lk-auth/station`. The public LiveKit URL must work from every client. Use HTTPS/WSS outside the isolated lab. Read the [trust boundaries](#trust-boundaries) before testing. Don't use confidential speech.
 
 ## First login in the Lounge
 

@@ -52,7 +52,7 @@ test('the portable stamping replaces stale metadata and rejects a renamed wrong 
     const pe = NtExecutable.createEmpty(false);
     const rc = NtExecutableResource.from(pe);
     const info = Resource.VersionInfo.createEmpty();
-    info.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: name, FileVersion: '0.3.1', ProductVersion: '0.3.1.0' });
+    info.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: name, FileVersion: '0.0.0', ProductVersion: '0.0.0.0' });
     info.outputToResourceEntries(rc.entries);
     rc.outputResource(pe);
     fs.writeFileSync(file, Buffer.from(pe.generate()));

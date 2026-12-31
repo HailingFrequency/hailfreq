@@ -1,6 +1,6 @@
 # Set up a community
 
-These steps use the **v0.4.0-alpha.3 desktop source** and the [matching development bridge](../../server/bridge/README.md), not the standalone `kit-v0.3.1` archive. On a fresh bridge, the operator must opt in to the [approval module](../../server/bridge/README.md#optional-account-requests-single-process-bridge-only) before community setup is available.
+These steps use the **v0.4.0-alpha.3 desktop source** and the [matching development bridge](../../server/bridge/README.md), not the standalone server kit. On a fresh bridge, the operator must opt in to the [approval module](../../server/bridge/README.md#optional-account-requests-single-process-bridge-only) before community setup is available.
 
 Check the server address as well as the name. A local nickname or theme does not authenticate a server. To appoint the first owner, a homeserver administrator clicks the server name above the channels, selects **Server settings → Choose a community owner** and confirms the owner's full Matrix ID. Ownership does not grant server administrator rights.
 

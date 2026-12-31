@@ -1,4 +1,6 @@
-# Hailfreq Server Kit v0.3.0 — Turnkey Single-File Deployment Implementation Plan (Plan 10)
+# Hailfreq Server Kit — Single-File Deployment Plan (Plan 10)
+
+> Historical plan. The standalone kit now uses an archive with multiple files. Use the [server guide](../../../server/README.md) for current instructions.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -9,17 +11,17 @@
 **Tech Stack:** Docker Compose v2 (or podman-compose with the equivalent feature set). Inline configs with `content: |`. Docker secrets via shared volume + `*_FILE` env conventions. No new code in any service container — just config and entrypoint wiring.
 
 **Out of scope:**
-- Migration of the existing rpk.chat deployment to v0.3 (stays on v0.2; v0.3 is fresh-deploy only)
+- Migration of an existing installation (this plan covered fresh deployments only)
 - macOS support (out of scope per project, doesn't affect deployment kit)
 - A web UI for first-run config (operator still edits .env in their shell)
 - Auto-update of the running stack on new image release (operators run `docker compose pull && up -d` manually)
 
 **Backwards compatibility:**
 - Existing v0.2 deployments continue to run as-is (the v0.2 compose.yml + templates still exist in the v0.2.0 git tag)
-- v0.3 deploys are NEW installs. No automatic migration path.
+- This design targeted new installations. No automatic migration path.
 - Documented: operators with running v0.2 stacks should stay on v0.2 unless they want to redeploy from scratch.
 
-**Repo location:** `/home/shreen/code/tactical-radio`. Commits go to `master`. SSH alias `hailfreq-vps` available (running v0.2 stack — do NOT touch for v0.3 testing; use a separate environment).
+**Test environment:** Use a separate, disposable environment. Keep existing installations untouched.
 
 ---
 
@@ -544,7 +546,7 @@ configs:
 Notes on the substitution:
 - `${HAILFREQ_DOMAIN}` (single dollar) is substituted by Docker Compose at parse time using `.env`. The container sees `rpk.chat` directly.
 - `$${POSTGRES_PASSWORD}` (escaped double dollar) becomes `${POSTGRES_PASSWORD}` in the rendered template inside the container, and the entrypoint script's `envsubst` substitutes it from the secret at startup.
-- CitizenID OIDC (originally conditional in setup.sh) is left as an empty array `[]` here. A future task can re-introduce conditional OIDC; for v0.3 the user can edit the template via override.
+- CitizenID OIDC (originally conditional in setup.sh) is left as an empty array `[]` here. A future task can re-introduce conditional OIDC; in this design the user can edit the template via override.
 
 - [ ] **Step 3: Commit (wiring in Task 7)**
 
@@ -780,7 +782,7 @@ Replace references to `process.env.LIVEKIT_API_KEY` with `LIVEKIT_API_KEY` (the 
 
 - [ ] **Step 3: Rebuild the livekit-auth image so the new source is in the GHCR image**
 
-Commit triggers the publish-livekit-auth.yml workflow, which builds + pushes a new `:latest`. We also tag a release if we want a pinned `:0.3.0`.
+Commit triggers the publish-livekit-auth.yml workflow, which builds + pushes a new `:latest`. Use a separate release tag for a versioned image.
 
 ```bash
 cd /home/shreen/code/tactical-radio
@@ -934,7 +936,7 @@ Both should pull successfully.
 
 ## Phase E — Documentation + smoke test
 
-### Task 11: Update server/README.md for v0.3 turnkey model
+### Task 11: Update server/README.md for the single-file model
 
 **Files:**
 - Modify: `server/README.md`
@@ -991,7 +993,7 @@ Remove the older "Quick start" / "Two hostnames" sections.
 ```bash
 cd /home/shreen/code/tactical-radio
 git add server/README.md
-git commit -m "kit(docs): server README for v0.3 turnkey single-file deployment"
+git commit -m "kit(docs): server README for single-file deployment"
 ```
 
 ---
@@ -1095,7 +1097,7 @@ git commit -m "kit: remove multi-file template kit (replaced by inline configs i
 
 ---
 
-### Task 14: Smoke test the full v0.3 stack in a clean podman environment
+### Task 14: Smoke test the single-file stack in a clean Podman environment
 
 **Files:** none (verification)
 
@@ -1167,129 +1169,20 @@ No commit (verification only).
 
 ---
 
-## Phase F — Release
+## Phase F — Release (historical)
 
-### Task 15: Bump kit version + CHANGELOG
-
-**Files:**
-- Modify: `CHANGELOG.md`
-- Modify: `server/README.md` (mention v0.3)
-
-The client is independent of the kit version. Both can have different versions. For Plan 10, we're tagging a kit-only release as `kit-v0.3.0`.
-
-- [ ] **Step 1: Add v0.3 entry to CHANGELOG.md**
-
-Prepend (above v0.2.0):
-
-```markdown
-## [kit-0.3.0] - 2026-05-30
-
-Turnkey single-file server kit. Operator now downloads one compose.yml and creates a 4-line .env to deploy the full stack — no `git clone`, no `setup.sh`, no template files. Secrets are auto-generated on first run to a managed Docker volume.
-
-### Server kit
-
-- **All service configs inlined into compose.yml** via Compose v2 `configs:` blocks with env-var substitution at parse time. Caddyfile, livekit.yaml, turnserver.conf, synapse/homeserver.yaml, synapse/log.config no longer exist as separate template files.
-- **Bootstrap container** auto-generates 7 cryptographic secrets (postgres password, Synapse macaroon/registration/form, LiveKit API key/secret, TURN shared secret) to a `hailfreq-secrets` Docker volume on first run. Subsequent runs detect the secrets and skip generation.
-- **Synapse runs a custom inline entrypoint** that loads secrets from `/run/secrets/`, renders the final homeserver.yaml via envsubst, then exec's the original Synapse start.py.
-- **Postgres uses `POSTGRES_PASSWORD_FILE`** standard convention.
-- **livekit-auth reads its API key + secret from `/run/secrets/`** with env fallback for backwards compat.
-- **livekit-auth published to Docker Hub** as `docker.io/hailfreq/lk-auth` alongside the GHCR `ghcr.io/hailingfrequency/livekit-auth`. compose.yml defaults to the Docker Hub path.
-- **compose.yml attached to GitHub releases** for the one-line install via `curl -L https://github.com/HailingFrequency/hailfreq/releases/latest/download/compose.yml`.
-- **Removed**: `setup.sh`, `generate-secrets.sh`, `Caddyfile.template`, `livekit.yaml.template`, `turnserver.conf.template`, `homeserver.yaml.template`, `log.config`, `init-db.sh`, `.env.example`. The compose.yml is now the only kit artifact.
-
-### Deployment
-
-Existing v0.2 deployments continue to run. v0.3 is a fresh-install model — no automatic migration. Operators with running v0.2 stacks should stay on v0.2 unless they want to redeploy from scratch.
-
-[kit-0.3.0]: https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.0
-```
-
-- [ ] **Step 2: Commit**
-
-```bash
-cd /home/shreen/code/tactical-radio
-git add CHANGELOG.md
-git commit -m "release: kit v0.3.0 — single-file turnkey deployment"
-```
-
----
-
-### Task 16: Tag + create release
-
-**Files:** none
-
-- [ ] **Step 1: Tag the release**
-
-```bash
-cd /home/shreen/code/tactical-radio
-git tag -a kit-v0.3.0 -m "kit v0.3.0 — turnkey single-file deployment"
-git push origin kit-v0.3.0
-```
-
-- [ ] **Step 2: Create the GitHub release (compose.yml auto-attached via workflow from Task 12)**
-
-```bash
-gh release create kit-v0.3.0 \
-  --title "kit v0.3.0 — turnkey single-file deployment" \
-  --notes "$(cat <<'EOF'
-Single-file Hailfreq server kit. Download compose.yml + create a 4-line .env, run \`docker compose up -d\`, done.
-
-## What's new
-
-- All service configs inline in compose.yml — no template files, no setup.sh, no git clone needed
-- Bootstrap container auto-generates 7 cryptographic secrets on first run
-- livekit-auth published to Docker Hub (\`docker.io/hailfreq/lk-auth\`) alongside GHCR
-- Existing v0.2 deployments unaffected (no migration; v0.3 is fresh-deploy only)
-
-## Install
-
-\`\`\`bash
-mkdir -p ~/hailfreq && cd ~/hailfreq
-curl -L https://github.com/HailingFrequency/hailfreq/releases/latest/download/compose.yml -o compose.yml
-
-cat > .env <<ENV
-HAILFREQ_DOMAIN=your-domain.com
-HAILFREQ_SERVER_HOSTNAME=server.your-domain.com
-HAILFREQ_ADMIN_EMAIL=you@your-domain.com
-HAILFREQ_PUBLIC_IP=\$(curl -s ifconfig.me)
-ENV
-
-docker compose up -d
-\`\`\`
-
-See [server/README.md](https://github.com/HailingFrequency/hailfreq/blob/master/server/README.md) for DNS setup and first-admin creation.
-
-## Full changelog
-
-See [CHANGELOG.md](https://github.com/HailingFrequency/hailfreq/blob/master/CHANGELOG.md#kit-030---2026-05-30).
-EOF
-)" 2>&1 | tail -5
-```
-
-Wait for the `attach-compose` workflow (Task 12) to fire and attach compose.yml.
-
-- [ ] **Step 3: Verify download works**
-
-```bash
-curl -L https://github.com/HailingFrequency/hailfreq/releases/latest/download/compose.yml -o /tmp/test-download-compose.yml
-head -20 /tmp/test-download-compose.yml
-rm /tmp/test-download-compose.yml
-```
-
-Expected: shows the inline compose.yml header.
-
----
+The plan called for a server-only release with its own changelog entry, Git tag and Compose attachment. The desktop followed a separate release schedule. See the [dated release entry](../../../CHANGELOG.md#server-kit-single-file-deployment---2026-05-29). The original tagging and upload commands have been retired.
 
 ## Done
 
-After Task 16:
+The original plan defined success as follows:
 
 - Single compose.yml downloadable from a stable URL
 - Operator's deploy: 4-line .env + `docker compose up -d` — no other files needed
 - Secrets auto-generated; no manual `gen-secrets.sh`
 - livekit-auth pullable from both Docker Hub and GHCR; Docker Hub is the default
 - Existing rpk.chat v0.2 deployment continues running unaffected
-- kit v0.3.0 released and tested in a fresh environment
+- Single-file server kit released and tested in a fresh environment
 
 **Known gotchas for the next implementation pass:**
 

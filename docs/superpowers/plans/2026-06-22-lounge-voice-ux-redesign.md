@@ -910,7 +910,7 @@ interface RadioBarProps {
 | `getActivePttNet()` for RadioBar polling | Task 1, Task 5 (Step 4) |
 | Mute suppresses PTT | Task 5 (`handlePttDown` guard + `isMuted` state) |
 | Connected row styling (border + pulse dot) | Task 3 (`isConnected` computed value + JSX) |
-| Participant sub-rows unchanged | No change needed — already shipping in v0.3.1 |
+| Participant sub-rows unchanged | No change needed — present in the baseline UI |
 | Operations mode untouched | Task 5 — `mode === "ops"` paths preserved verbatim |
 
 **Placeholder scan:** No TBD or TODO in the plan. PTT Settings dialog deferred as noted — context menu shows current keybind as a display-only item.

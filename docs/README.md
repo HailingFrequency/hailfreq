@@ -15,7 +15,7 @@
 
 ## Run a community
 
-- [Install the published server kit v0.3.1](../server/README.md#quick-start). The archive leaves out a required `Caddyfile`. [Create and validate it](../server/docs/deployment.md#supply-the-missing-caddyfile) before starting Compose.
+- [Install the standalone server kit](../server/README.md#quick-start). The archive leaves out a required `Caddyfile`. [Create and validate it](../server/docs/deployment.md#supply-the-missing-caddyfile) before starting Compose.
 - [Test the experimental bridge behind an existing proxy](../server/bridge/README.md). Use a separate installation and matching client. This is not an upgrade procedure for the released kit.
 - [Set up room access, roles and themes](community/README.md) on a compatible bridge.
 - [Understand the voice authorization service](../server/livekit-auth/README.md), including when membership changes take effect.

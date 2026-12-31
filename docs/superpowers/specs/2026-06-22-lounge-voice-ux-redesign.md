@@ -137,7 +137,7 @@ User releases Space
 ## What is NOT changing
 
 - PTT keybind registration (`node-global-key-listener`) — same mechanism
-- Participant sub-rows in `ChannelList` — already shipped in v0.3.1
+- Participant sub-rows in `ChannelList` — already present in the baseline UI
 - `RosterPanel` — untouched
 - `CreateChannelDialog` — untouched
 - Operations mode — entirely deferred

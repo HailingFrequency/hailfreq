@@ -10,10 +10,10 @@ Hailing Frequency (Hailfreq) is an open-source voice and text chat app for Windo
 
 ## Downloads
 
-| Version | Where to start |
+| Package | Where to start |
 | --- | --- |
 | **Desktop v0.4.0-alpha.3** · preview shown here | [Tagged source](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3) · [Build for Windows or Linux](client/docs/build.md) · [First call checklist](docs/ALPHA.md) |
-| **Server kit v0.3.1** · separate server package | [Download the server kit](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1) · [Which server do I need?](server/README.md#which-server-do-i-need) |
+| **Self-hosting** | [Choose a server setup](server/README.md#which-server-do-i-need) · [Download and verify the standalone kit](server/README.md#download-and-verify) |
 
 **The v0.4.0-alpha.3 downloads aren't public yet.** Ask your organizer which build to use. Check the file's SHA-256 before running it. The Windows installer is unsigned. [Build provenance](client/docs/build.md#verifying-build-provenance) lets you check where a build came from, but it doesn't replace code signing.
 
@@ -68,9 +68,9 @@ Hailfreq encrypts voice on your device with SFrame before LiveKit relays it. Loo
 
 ## Self-hosting
 
-For the released [server kit](server/README.md), you'll need a domain and a Linux host with a public IPv4 address. The guide covers Docker Compose v2 and [rootless Podman](server/docs/pasta-networking.md). The v0.3.1 archive omits a required `Caddyfile`. **[Create and validate it](server/docs/deployment.md#supply-the-missing-caddyfile) before starting the server.**
+**Hosting the Lounge preview?** For role-based channel discovery or ship radio, follow the [experimental bridge guide](server/bridge/README.md). The bridge is a separate installation, not an upgrade to the standalone kit. Before upgrading an existing bridge, [rehearse a full restore](server/bridge/README.md#compatibility-and-recovery--read-before-upgrading). Older bridges can't read saved typed roles.
 
-For the v0.4.0 preview, [choose the matching server setup](server/README.md#which-server-do-i-need). The released kit alone doesn't provide role-based channel discovery or ship radio. The [experimental bridge](server/bridge/README.md) is a separate installation. Back up and rehearse a full restore before upgrading an existing bridge. Once you save typed roles, older bridges can't read the new policy format.
+**Using the standalone server kit?** You'll need a domain and a Linux host with a public IPv4 address. Follow the [Docker Compose guide](server/README.md#quick-start) or review the [rootless Podman networking notes](server/docs/pasta-networking.md). The archive doesn't include the required `Caddyfile`. **[Create and validate it](server/docs/deployment.md#supply-the-missing-caddyfile) before starting the server.**
 
 ## Known limitations
 

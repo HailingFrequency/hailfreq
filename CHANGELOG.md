@@ -1,6 +1,6 @@
 # Changelog
 
-Hailing Frequency versions the desktop and server kit separately. See [which server to use](server/README.md#which-server-do-i-need) before installing the published [server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1).
+The desktop and server kit have separate release schedules. [Choose the right server setup](server/README.md#which-server-do-i-need) before installing the [standalone kit](server/README.md#download-and-verify).
 
 ## Unreleased
 
@@ -27,7 +27,7 @@ The [alpha source](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alph
 
 ### Lounge and community management
 
-The June notes used 0.3.1 for desktop work now included in the v0.4.0 preview. There was no desktop v0.3.1 download. `kit-v0.3.1` is a server release.
+The June Lounge work is part of the desktop preview, not a separate desktop download.
 
 - Read and search loaded messages in a text room while staying on a voice call. Choose **Talk** for your microphone destination and **Listen** for other rooms. A new Talk selection starts muted.
 - Set up a shared General area, invite people to specific rooms and refresh voice access after they join. [First login and invitations](client/radio/matrix/README.md#first-login-in-the-lounge)
@@ -48,15 +48,15 @@ The June notes used 0.3.1 for desktop work now included in the v0.4.0 preview. T
 - Added tests for invitations, imports, registration and permissions, plus [packaged desktop checks](client/radio/packaged/README.md) for login, restart and encrypted voice. Pull requests to `master` run type checks and unit tests.
 - Added build provenance steps to the desktop release workflow. Check the assets for the specific release you're installing; this change does not sign older installers.
 
-[Changes since the desktop alpha tag](https://github.com/HailingFrequency/hailfreq/compare/v0.4.0-alpha.3...master) · [Changes since server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/compare/kit-v0.3.1...master)
+[Changes since the desktop alpha tag](https://github.com/HailingFrequency/hailfreq/compare/v0.4.0-alpha.3...master) · [Changes since the standalone server kit](https://github.com/HailingFrequency/hailfreq/compare/1a64dbd3a1681ab09b738daf03ba2a546e0a165f...master)
 
 ## Release history
 
 These entries describe each version at the time it shipped. For setup, choose the [desktop guide](docs/GETTING_STARTED.md) or the [server guide](server/README.md). Earlier notes use the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format and [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [kit-0.3.1] - 2026-05-30
+## [Server kit: multi-file archive] - 2026-05-30
 
-The kit fixes a startup problem with LiveKit and coturn credentials (C2). If you're moving from kit v0.3.0, read the [update and rollback guide](server/docs/update.md) before replacing any files.
+The kit fixes a startup problem with LiveKit and coturn credentials (C2). If you use the single-file kit, read the [update and rollback guide](server/docs/update.md) before replacing any files.
 
 ### Packaging and a missing file
 
@@ -79,9 +79,9 @@ The kit switched from inline Compose configuration to files mounted from the ins
 - Firewall table documents that `tcp/7880` must stay closed (LiveKit signaling is reached only via Caddy on 443).
 - Integration-test docs note the Synapse shared secret must be a throwaway, never a production secret.
 
-[kit-0.3.1]: https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1
+[Server kit: multi-file archive]: https://github.com/HailingFrequency/hailfreq/tree/1a64dbd3a1681ab09b738daf03ba2a546e0a165f/server
 
-## [kit-0.3.0] - 2026-05-29
+## [Server kit: single-file deployment] - 2026-05-29
 
 Turnkey single-file server kit. Operator now downloads one `compose.yml` and creates a 4-line `.env` to deploy the full stack — no `git clone`, no `setup.sh`, no template files. Secrets auto-generate on first run into a managed Docker volume.
 
@@ -98,7 +98,7 @@ Turnkey single-file server kit. Operator now downloads one `compose.yml` and cre
 
 - **livekit-auth published to Docker Hub** as `docker.io/hailfreq/lk-auth:latest` alongside the GHCR `ghcr.io/hailingfrequency/livekit-auth:latest`. Both registries receive the same image (identical config SHA) on every push.
 - **`compose.yml` defaults the livekit-auth image to Docker Hub** (`docker.io/hailfreq/lk-auth:latest`). Override via `LIVEKIT_AUTH_IMAGE` env var to use GHCR or a local build.
-- The release attached `compose.yml` as a single file. This older format was superseded by the full archive in kit v0.3.1.
+- This release attached `compose.yml` as a single file. The multi-file archive superseded that format.
 
 ### Server kit — removed (replaced by inline configs)
 
@@ -119,17 +119,17 @@ Turnkey single-file server kit. Operator now downloads one `compose.yml` and cre
 
 ### Migration
 
-The v0.3.0 kit targeted fresh installations. It did not provide an automatic migration from v0.2.
+The single-file kit targeted fresh installations. It did not provide an automatic migration from v0.2.
 
-### Known v0.3 limitations
+### Known limitations of the single-file kit
 
 - CitizenID OIDC is currently a literal `oidc_providers: []` in the inline template. Operators who need OIDC can override via `compose.override.yml`. A future kit release will reintroduce conditional OIDC inline.
 - Bootstrap generates secrets ONCE. To rotate, an operator must delete `hailfreq-secrets` and `synapse_data` volumes (the macaroon secret derives session keys).
 - Smoke-tested via dry-run + partial bring-up on the dev machine; full end-to-end happens on a fresh VPS deploy.
 
-[kit-0.3.0]: https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.0
+[Server kit: single-file deployment]: https://github.com/HailingFrequency/hailfreq/tree/9494b8e93c847075f44c40039039431ffdd2498f/server
 
-## [0.3.0] - 2026-05-30
+## [Desktop: security hardening] - 2026-05-30
 
 Security-hardening release. Remediates the findings from an internal multi-agent security review (complementing Intercept + Snyk). The headline fix is **C1**, a voice-E2EE bypass.
 
@@ -149,7 +149,7 @@ Security-hardening release. Remediates the findings from an internal multi-agent
 
 - Fixed a packaging bug where the CJS empty-stub leaked into the ESM main bundle (`ReferenceError: module is not defined`) — the app now launches with `sandbox: true`.
 
-[0.3.0]: https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0
+[Desktop: security hardening]: https://github.com/HailingFrequency/hailfreq/tree/457d89790674360c728434d732ea319d37931d09/client
 
 ## [0.2.0] - 2026-05-29
 
