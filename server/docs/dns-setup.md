@@ -38,6 +38,8 @@ If the apex already hosts a website, **leave its DNS in place**. Instead of addi
 {"m.homeserver":{"base_url":"https://radio.example.org"}}
 ```
 
+Give desktop users **`https://radio.example.org`** as the **Server URL** in this example. The desktop checks `/_matrix/client/versions` on the entered host before login discovery. The identity site above serves discovery only, so entering `example.org` fails that check.
+
 Protect the identity site as carefully as the server: its discovery document tells clients where to sign in. This is client discovery. The kit does not need federation SRV records or a public federation endpoint.
 
 ## Verify the records

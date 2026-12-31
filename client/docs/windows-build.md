@@ -11,7 +11,9 @@ npm run dist:windows
 
 Look for `release\Hailfreq-<version>-x64.exe`. The NSIS installer defaults to a per-user install and lets you choose the installation directory. The [packaging settings](../electron-builder.yml) control the filename and installer options.
 
-After packaging, the build checks the x64 application and installer version resources against `package.json`. The file version includes the preview suffix. Windows can also display numeric version fields without that suffix. A stale executable or installer fails the build; renaming the file is not a fix. Keep the complete `win-unpacked` folder for a standalone test. The installer is a different artifact.
+After packaging, the build checks the x64 application and installer version resources against `package.json`. The file version includes the preview suffix. Windows can also display numeric version fields without that suffix. A stale executable or installer fails the build; renaming the file is not a fix. For a standalone test, keep the entire `release\win-unpacked` folder and start `Hailfreq.exe` inside it.
+
+The `v0.4.0-alpha.3` source tag is public, but the workflow’s `Hailfreq-0.4.0-alpha.3-x64.exe` installer is in an unpublished draft. The workflow does not publish a portable ZIP. If an organizer separately supplied a previous build as a Windows folder ZIP, extract the whole folder before launching `Hailfreq.exe`; don’t run the executable alone.
 
 ## If the Windows helper download fails
 

@@ -23,7 +23,7 @@ For a significant feature, write a design doc under `docs/superpowers/specs/`. D
 Fork the repository and create a branch from `master`. Keep each pull request to one logical change.
 
 - **Desktop:** Follow the [client setup](client/README.md). For a bug fix, add a [Vitest test](client/tests/unit/) that fails before the fix and passes afterward. Run the type check, unit suite and build before submitting client code.
-- **Server:** See the [server guide](server/README.md) and the [voice authorization service](server/livekit-auth/README.md). Test changes on a disposable setup, never on a community's live server.
+- **Server:** Use the [server kit guide](server/README.md) for the published kit. For community roles, enrollment and managed channels, use the [development bridge](server/bridge/README.md) and a matching desktop checkout. See the [voice authorization service](server/livekit-auth/README.md) for voice changes. Test on a disposable setup, never on a community's live server.
 
 ### Code and commits
 
@@ -37,7 +37,7 @@ Use Conventional Commits: `client(area): summary`, `server: summary`, `docs: sum
 
 Target `master`. Explain what changed and why, and link the issue (`Closes #123` if the change resolves it). Include a redacted screenshot for UI changes.
 
-Make sure the relevant tests and build pass. List your results and anything you couldn't test. [CI](.github/workflows/ci.yml) checks desktop types and unit tests on Linux, but doesn't build installers.
+Make sure the relevant tests and build pass. List your results and anything you couldn't test. [CI](.github/workflows/ci.yml) checks desktop types, unit tests and release workflow rules on Linux. It doesn't build installers or run the server integration checks. For release workflow changes, run `node --test client/scripts/release-policy.test.cjs` from the repository root after installing client dependencies.
 
 For user-facing changes, add a short entry under [Unreleased](CHANGELOG.md#unreleased). Note whether it affects the desktop, server kit or both. Move entries to the appropriate release when the download is available.
 

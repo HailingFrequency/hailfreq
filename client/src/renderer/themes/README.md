@@ -1,14 +1,14 @@
 # How to create a theme
 
-Open **Personal settings → Account → Open Theme Studio**. The chat in the preview is a local example, not a connection to a room. Clicking a starter or importing a file changes the draft only.
+In the [v0.4.0-alpha.3 Lounge](../../../radio/matrix/README.md), use the bottom-left gear → **Personal settings → Account → Open Theme Studio**. The chat in the preview is a local example, not a connection to a room. Clicking a starter or importing a file changes the draft only.
 
 ## Make Coast
 
 1. Pick **Harbor**, choose **Duplicate** and name the copy **Coast**. Other starting points include Ember (charcoal and coral), Grove (green with monospaced text) and Iris (violet with rounded corners).
 2. Set **Accent** to `#ffd486`, **Typography** to **Display** and **Corner radius** to 12 px. Notice the selected channel, author name and Send button. Display changes headings while leaving body text in Sans.
 3. Check the chat, selection and button contrast readings. Try lowering the contrast of **Button text** by setting it to the same color as Accent. The footer explains what to fix; restore `#092331` to continue. **Reset draft** undoes all edits since the starting theme was loaded. Built-in starters never change.
-4. **Export** saves a portable copy through your browser or desktop download flow. Use **Import** to reopen one. **Apply for me** selects the theme for your account on this server; choose **Dark** in Theme settings to switch back. Export before closing to keep additional designs.
-5. Sharing a file is separate from publishing. If your server offers **Review publish**, verify the name and design first. **Publish to community** replaces the shared theme, not members’ personal preferences. Keep private details out of the theme name. If publication cannot be confirmed, export your draft and check the latest server settings before trying again.
+4. Choose **Export** and check your downloads for `theme-Coast.hftheme` before applying. **Apply for me** closes the editor and selects the theme for your account on this server. Choose **Dark** under **Account → Theme** to switch back. Use **Import** to reopen an exported design.
+5. The personal editor cannot publish. On a [matching development bridge](../../../../server/bridge/README.md), the community owner must first save a profile under **Server settings → Community setup**. Reopen **Server settings → Theme Studio**, import the exported file and choose **Review publish**. Verify the name and design. **Publish to community** replaces the shared theme, not members’ personal preferences. Members can opt in under **Account → Theme**. Keep private details out of the theme name. If publication cannot be confirmed, export your draft and check the latest server settings before trying again.
 
 ## Portable file
 

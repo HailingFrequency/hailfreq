@@ -6,7 +6,7 @@ Use this guide for a new, isolated test installation of the [published multi-fil
 
 - A Linux host with a static public IPv4 address. Budget 4 vCPU and 8 GB RAM as a starting point. Use a host without another `hailfreq` project: the kit sets fixed container and network names.
 - Docker Engine 24+ with the Compose v2 plugin, Bash, `curl`, `sha256sum` and `tar`. The examples use Docker. [Rootless Podman](pasta-networking.md) has different port and address handling.
-- Outbound access for container images, Alpine and Debian packages, and certificate issuance. First start generates service secrets and installs tools inside containers.
+- Outbound access for container images, Alpine and Debian packages, and certificate issuance. Bootstrap installs OpenSSL when generating secrets. The Synapse entrypoint runs `apt-get` for `gettext-base` on **every start**, including restarts.
 - Control of [DNS](dns-setup.md), an email address for certificate notices and access to both host and provider firewalls.
 
 ### Firewall
@@ -23,6 +23,8 @@ Keep your management access intact. Configure both firewalls **before** starting
 | 5349 | TCP for TURN over TLS, UDP for DTLS | Only after configuring and testing coturn certificates and the relevant transport |
 
 The Synapse template advertises `turns:` on TCP 5349, but the kit does not mount a certificate and private key into coturn. Caddy's HTTPS certificate does not enable TURN over TLS.
+
+Synapse advertises coturn to Matrix clients. That does **not** configure a relay for Hailing Frequency voice: the kit disables LiveKit’s built-in TURN server, and the desktop client does not supply Synapse’s TURN settings to LiveKit. Test direct media first.
 
 **Block public TCP 7880.** LiveKit uses host networking and listens on all interfaces. Allow the local Caddy container to reach the host gateway on that port. Never forward PostgreSQL (5432), Synapse (8008) or `livekit-auth` (8088) to the internet. Keep Synapse administration, federation and LiveKit RoomService off the public proxy.
 
@@ -95,6 +97,8 @@ docker build -t hailfreq/livekit-auth:kit-v0.3.1 ./livekit-auth
 
 Add `LIVEKIT_AUTH_IMAGE=hailfreq/livekit-auth:kit-v0.3.1` to `.env` before validation. Keep the image for rollback. If you use a registry instead, pin a reviewed compatible digest in that setting. Do not substitute the development bridge authorizer.
 
+The bundled authorizer checks Matrix room membership state when issuing a one-hour token and grants both publish and subscribe. It does not continuously recheck members or enforce the experimental bridge’s channel rules. Removing a Matrix member is not an immediate voice disconnect.
+
 ## Validate and start
 
 Check that `Caddyfile` is a nonempty regular file. A missing bind source can become a directory on startup. Check every command's result before continuing:
@@ -142,8 +146,8 @@ Give each person their own sign-in details privately. The template disables publ
 
 ### Try a first net
 
-1. Have two ordinary users sign in with the identity domain in [desktop v0.3.0](https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0). Each person should save their own Recovery Key privately.
-2. Have one user choose **+ New net** and **Create net**. In **Admin**, select that net and choose **+ Invite user**. Confirm the other person's full Matrix ID before inviting. Administering a net doesn't require Synapse administration.
-3. An invitation isn't membership. Use a Matrix client such as Element on the same homeserver to accept the invitation if needed. If the directory search doesn't find the account, the net creator can invite by full Matrix ID from that client. To check text delivery, exchange messages there. The released desktop net panel is for voice.
-4. Once both users have joined, follow the [first radio check](../../docs/GETTING_STARTED.md). Try it from different networks. If either person can't hear the other, check [signaling and media](troubleshooting.md#chat-works-but-voice-does-not) before inviting more people.
+1. Have two ordinary users sign in with the HTTPS **service URL** (e.g. `https://radio.example.org`). Even with [delegation](dns-setup.md#two-hostnames-with-delegation), use `HAILFREQ_SERVER_HOSTNAME` here. Each person should save their own recovery key privately.
+2. If you're testing with the Lounge, start with an invitation-only room. One organizer can use **Channel guide → Set up General** on a fresh server. Use **Invite to net**, verify the recipient and rooms, and have the other person accept each invitation. [Check membership and encrypted voice setup](../../client/radio/matrix/README.md#community-setup) before testing sound.
+3. Exchange a text message and confirm each person receives a reply. The kit doesn't provide the development bridge's community directory. Check [which server you need](../README.md#which-server-do-i-need) if you're testing managed channels or ship radio.
+4. Test a [Lounge call in both directions](../../docs/ALPHA.md#test-both-directions) across different networks. This kit uses an older LiveKit image. If a call fails, check [signaling compatibility and media](troubleshooting.md#chat-works-but-voice-does-not) before inviting more people.
 5. Make a [complete backup](backup.md) and test its restore before relying on the server.

@@ -26,14 +26,14 @@ The Synapse entrypoint already sets `/data` ownership to UID and GID 991 inside 
 docker compose logs --tail=50 caddy
 ```
 
-Check [A and AAAA records](dns-setup.md#verify-the-records), certificate names and external reachability on TCP 80 and 443. If certificate issuance is rate-limited, respect the retry time. For delegation, inspect the identity site's discovery JSON and the service hostname's Matrix versions response separately. The sample proxy returns 404 at `/` by design.
+Check [A and AAAA records](dns-setup.md#verify-the-records), certificate names and external reachability on TCP 80 and 443. If certificate issuance is rate-limited, respect the retry time. For delegation, inspect the identity site's discovery JSON and the service hostname's Matrix versions response separately. Enter the HTTPS **service** URL in the desktop app: it probes the entered host directly before login. The sample proxy returns 404 at `/` by design.
 
 ## Chat works but voice does not
 
-1. Check `/lk-auth/health` on the service hostname, then confirm the account **joined** the Matrix room. A pending invitation isn't membership. A healthy authorizer can still deny a token.
+1. Check `/lk-auth/health` on the service hostname, then confirm the account **joined** the Matrix room. A pending invitation isn't membership. A healthy authorizer can still deny a token. If a token was issued but the call won't connect, [check encrypted voice setup](../../client/radio/matrix/README.md#community-setup) separately. The client needs an authorized voice key.
 2. Check WebSocket routing. The sample strips `/livekit` before forwarding `/rtc` paths. The local Caddy container must reach the host gateway on TCP 7880. Keep that port closed to the internet.
 3. If signaling returns 404 on `/rtc/v1` or listeners connect but a microphone won't publish, check client and LiveKit versions. `kit-v0.3.1` specifies LiveKit `v1.7`, which predates that signaling route. The `master` Compose file specifies `v1.12.0`. Review and [test an upgrade](update.md) separately instead of replacing the entire deployment with the checkout.
-4. If signaling works but audio fails, confirm `HAILFREQ_PUBLIC_IP` and the [media and relay ports](deployment.md#firewall) through both provider and host firewalls. Test with two accounts on different networks. HTTPS, a port checker or a running coturn process doesn't establish a working media path. Check TURN certificates separately.
+4. If signaling works but audio fails, confirm `HAILFREQ_PUBLIC_IP` and the [direct LiveKit media ports](deployment.md#firewall) through both provider and host firewalls. Test with two accounts on different networks. HTTPS, a port checker or a running coturn process doesn't establish a working media path. Synapse’s coturn settings do not provide a fallback for LiveKit calls in the desktop app.
 
 ## Login or recovery fails
 

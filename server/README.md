@@ -1,14 +1,25 @@
 # Host a Hailing Frequency server
 
-Use the [server kit `kit-v0.3.1`](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1) to test one community on a Linux host. Members use the [desktop client v0.3.0](https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0). The two downloads have separate release numbers.
+## Which server do I need?
 
-**Before starting Compose:** the published archive needs a `Caddyfile` beside `compose.yml`, but does not include one. The [deployment guide](docs/deployment.md) includes a sample for review, validation steps and instructions for creating accounts. Follow that guide instead of the single-file instructions inside the archive. If you already run a server, start with [backups](docs/backup.md) and [updates](docs/update.md).
+Hailing Frequency versions the desktop and the server kit separately. **v0.4.0-alpha.3 is a desktop preview, not a new server kit.** If you're joining someone else's community, ask them which [desktop build](../README.md#downloads) to use. You don't need to install a server.
+
+| What you want to run | Where to start |
+| --- | --- |
+| The **Lounge** with role-based channel discovery, or **Operations** with ship radio | Use the [v0.4.0-alpha.3 source](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3) for the desktop, [experimental bridge](bridge/README.md) and [voice authorization service](livekit-auth/README.md). Follow the bridge guide in a separate installation behind your existing proxy. |
+| Standalone Matrix and LiveKit services | Follow the [quick start](#quick-start) for the published [server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1). This archive is separate from the alpha bridge. |
+
+The released kit alone doesn't provide the new directory or ship radio. On a fresh bridge, [enable the approval module](bridge/README.md#optional-account-requests-single-process-bridge-only) before setting up community roles and listings. Don't install the bridge over a running kit.
+
+Already hosting? For a kit, start with [backups](docs/backup.md) and [updates](docs/update.md). For an existing bridge, read its [recovery requirements](bridge/README.md#compatibility-and-recovery--read-before-upgrading) first.
 
 ## Quick start
 
+These steps are for **kit-v0.3.1** on a Linux host. Ignore the single-file instructions inside the archive. The archive also omits a required `Caddyfile`. [Create and validate it](docs/deployment.md#supply-the-missing-caddyfile) before starting Compose.
+
 1. Choose a permanent [Matrix identity domain](docs/dns-setup.md). For a first installation, use one dedicated hostname for both identity and service. Check the [host and firewall requirements](docs/deployment.md#requirements) before opening any ports.
 2. Download and verify the **whole archive** below. Keep the scripts and templates next to `compose.yml`.
-3. [Create `.env` and the missing `Caddyfile`](docs/deployment.md#configure-the-kit). Check the public routes before giving anyone an account. Test room membership with two accounts before trying voice.
+3. [Create `.env` and the missing `Caddyfile`](docs/deployment.md#configure-the-kit). Check the public routes before giving anyone an account. Give users the HTTPS **service URL**, even when their Matrix IDs use a different domain. Test room membership with two accounts before trying voice.
 
 ## Download and verify
 
@@ -44,9 +55,15 @@ Enter a local username and a unique password at the prompts. `-a` grants Synapse
 
 ## Release or source checkout?
 
-The archive specifies LiveKit `v1.7` and defaults to a **mutable** `livekit-auth` image. The [Compose file on master](compose.yml) specifies LiveKit `v1.12.0`. A checkout also has a [local override](compose.override.yml) that selects a development proxy and a localhost voice URL. Do not copy these over a released kit. See [voice troubleshooting](docs/troubleshooting.md#chat-works-but-voice-does-not) for signaling compatibility.
+Check which Compose file you're looking at before comparing versions or troubleshooting voice:
 
-The [experimental bridge](bridge/README.md) is a separate source deployment behind an existing Docker proxy. It needs the matching development client and [authorization service](livekit-auth/README.md). Its media ports, bootstrap behavior, account options and volume names differ from the release. It is not an upgrade for an existing kit.
+| Configuration | LiveKit image tag | What to watch for |
+| --- | --- | --- |
+| `kit-v0.3.1` archive | `v1.7` | The voice authorizer defaults to a mutable image. [Choose an authorizer](docs/deployment.md#choose-the-voice-authorizer) and check [signaling compatibility](docs/troubleshooting.md#chat-works-but-voice-does-not). |
+| [Kit source on master](compose.yml) | `v1.12.0` | The [local override](compose.override.yml) uses a development proxy and localhost voice URL. Don't copy it over a released kit. |
+| [Experimental bridge](bridge/compose.yaml) | `v1.14.1` | Builds its own authorizer. Media ports, startup, account options and volumes differ from the kit. |
+
+These are versions of the LiveKit dependency, not Hailing Frequency release numbers.
 
 ## Operator docs
 

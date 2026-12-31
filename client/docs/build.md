@@ -16,6 +16,8 @@ If you just ran the [desktop checks](../README.md#run-the-desktop-checks), run o
 
 Run the command for your platform from `client/` **after** the build. The packaging scripts use the existing bundles.
 
+**Linux:** In a fresh, disposable install, run `CI=true node scripts/prepare-appimage.cjs` once before `npm run dist:linux`, as in the release workflow. This [preparation step](../scripts/prepare-appimage.cjs) checks and edits the installed builder templates to use the [sandboxed launcher](../scripts/AppRun). Stop if the checksums differ. The upstream launcher can silently disable sandboxing.
+
 | Platform | Command | Output |
 | --- | --- | --- |
 | Linux x64 | `npm run dist:linux` | `release/Hailfreq-<version>-x86_64.AppImage` |
@@ -25,9 +27,7 @@ Both scripts run [prepare-native.mjs](../scripts/prepare-native.mjs) for the tar
 
 The [afterPack hook](../scripts/afterPack.cjs) sets Electron's security fuses before the installer or AppImage is assembled.
 
-Both commands disable electron-builder publication. The release workflow also installs a reviewed Linux launcher in the disposable builder copy before packaging. If the pinned templates change, review the upstream launcher before changing the checksums. A normal local development build does not reproduce this CI step.
-
-The filename uses the version in [package.json](../package.json). It doesn't mean that version has been released.
+Both commands disable electron-builder publication. The filename uses the version in [package.json](../package.json). For `v0.4.0-alpha.3`, the source tag is public, but the AppImage, NSIS installer, matching `.intoto.jsonl` bundles and `SHA256SUMS.txt` are in an unpublished draft. Local packaging does not produce GitHub attestations.
 
 ## Generated input tests
 
@@ -37,11 +37,11 @@ The separate [Synapse lab](../radio/matrix/layout.py) checks generated registrat
 
 ## Verifying build provenance
 
-The [release workflow](../../.github/workflows/release-client.yml) pairs each binary with a signed SLSA provenance bundle. A manual run produces workflow artifacts only, even if you select a tag. A pushed desktop tag must exactly match `v` plus the client version, including any numbered `alpha`, `beta` or `rc` suffix. The workflow creates a **draft**, with SHA-256 checksums. Preview drafts are marked as pre-releases, not latest. It does not update an existing release. Review the files, attestations, native test results and release notes before publishing separately. Desktop tags do not publish the server image or attach Compose.
+The [release workflow](../../.github/workflows/release-client.yml) pairs each binary with a signed SLSA provenance bundle. A manual run uploads the binaries and bundles as workflow artifacts without creating a release, even if you select a tag. A pushed desktop tag must exactly match `v` plus the client version, including any numbered `alpha`, `beta` or `rc` suffix. The workflow creates a **draft**, with SHA-256 checksums. Preview drafts are marked as pre-releases, not latest. It does not update an existing release. Review the files, attestations, native test results and release notes before publishing separately. Desktop tags do not publish the server image or attach Compose.
 
 Run `node --test client/scripts/release-policy.test.cjs` from a full checkout after installing client dependencies to check the trigger rules, version policy and Windows metadata handling.
 
-For a download with a matching `.intoto.jsonl` bundle, save both files together. In Bash, set `file` to the binary path, `ref` to the full tag ref or `refs/heads/master` for a manual branch build, and `commit` to the full SHA you independently reviewed. Verify with GitHub CLI before running the binary:
+For a download with a matching `.intoto.jsonl` bundle, save both files together. In Bash, set `file` to the binary path, `ref` to the full source ref (for example, `refs/tags/v0.4.0-alpha.3` or `refs/heads/master` for a manual run on `master`), and `commit` to the full SHA you independently reviewed. Verify with GitHub CLI before running the binary:
 
 ```bash
 gh attestation verify "${file:?}" --bundle "$file.intoto.jsonl" \

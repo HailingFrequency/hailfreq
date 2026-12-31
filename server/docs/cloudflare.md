@@ -11,13 +11,13 @@ For a first installation, set the kit's `A` records to **DNS only** (grey cloud)
 | LiveKit media | No. The kit needs direct UDP and TCP media paths |
 | coturn listeners and relay traffic | No. Clients must reach the advertised TURN address and relay ports |
 
-The kit uses `HAILFREQ_SERVER_HOSTNAME` for both HTTPS and TURN. Turning on the orange cloud for this name changes where clients send TURN traffic. A working login or WebSocket doesn't show that a call can connect. A web tunnel alone won't carry the kit's media. See the [firewall table](deployment.md#firewall).
+The kit uses `HAILFREQ_SERVER_HOSTNAME` for both HTTPS and TURN. Turning on the orange cloud for this name changes where Matrix clients using Synapse’s TURN settings send relay traffic. [The desktop client does not pass those settings to LiveKit](deployment.md#firewall). A working login or WebSocket doesn't show that a call can connect. A web tunnel alone won't carry the kit's media.
 
 If your existing apex website already uses a proxy, you can leave it there, serve [client discovery](dns-setup.md#two-hostnames-with-delegation) on that site and keep the dedicated service hostname DNS-only.
 
 ## If you design a separate proxied edge
 
-- Plan DNS, certificates and direct media addresses separately. Verify both directions of a call from another network, including a client that needs a relay. Don't assume HTTP protection covers the media host.
+- Plan DNS, certificates and direct media addresses separately. Verify both directions of a call from another network, including a relay-dependent client if you have configured a LiveKit relay. Don't assume HTTP protection covers the media host.
 - Use authenticated HTTPS to the origin. Keep API responses out of caches. Browser challenges and extra web logins can block native clients.
 - Synapse has `x_forwarded: true`. Only trust client-address headers from a verified proxy that strips untrusted incoming values. Restrict origin access accordingly. Avoid recording `CF-Connecting-IP`, authorization headers, query strings, paths containing identifiers and request bodies.
 

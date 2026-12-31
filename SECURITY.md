@@ -27,7 +27,8 @@ Use made-up names and data in examples. Even by email, leave out personal detail
 
 We assume the server operator follows the protocol. Running the server alone doesn't give the operator the keys to read end-to-end encrypted content. The [original design, section 3](docs/superpowers/specs/2026-05-26-hailfreq-design.md#3-threat-model) describes the project's privacy goals, not a guarantee against a malicious server or a compromised device.
 
-- **Voice:** The desktop client encrypts net audio with SFrame before it reaches LiveKit. A bridge operator's client holds the keys to both nets and can relay what it hears. Listeners see `(via <bridge name>)` beside relayed audio.
+- **Voice:** The desktop client uses SFrame keys for end-to-end encryption of net audio. The voice authorization service receives your Matrix access token to check access. Treat it as a trusted service, not just a media relay.
+- **Audio bridges:** A bridge operator's client holds the keys to both nets and can relay what it hears. The client names the relayed track `(via <bridge name>)`, but listeners shouldn't rely on seeing that label. Confirm where audio is relayed before speaking.
 - **Server records:** Operators can see room names, membership, connection times and IP addresses. They can disclose records they hold, including metadata and encrypted content, in response to legal process.
 - **Devices:** A compromised client can expose the content and keys it can access. Anyone who receives audio can record it. Removing someone from a net can't take back audio they've already received.
 

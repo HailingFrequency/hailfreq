@@ -17,7 +17,7 @@ body:
     attributes:
       label: Hailfreq version
       description: Give the client version, server kit tag or public development commit, whichever applies.
-      placeholder: Desktop v0.3.0 or kit-v0.3.1
+      placeholder: Desktop v0.4.0-alpha.3 or kit-v0.3.1
     validations:
       required: true
 
@@ -39,7 +39,7 @@ body:
     attributes:
       label: What happened?
       description: What did you notice, and how often does it happen?
-      placeholder: Each time I start monitoring a second net, the first one goes silent.
+      placeholder: When I choose Listen on a second room, the first room goes silent.
     validations:
       required: true
 
@@ -57,9 +57,9 @@ body:
       label: Steps to reproduce
       description: List the steps you took. If it only happened once, share what you remember.
       placeholder: |
-        1. Select Monitor on one net.
+        1. Choose Talk in a voice room.
         2. Wait until someone is speaking.
-        3. Select Monitor on a second net.
+        3. Choose Listen in a second room.
     validations:
       required: true
 
