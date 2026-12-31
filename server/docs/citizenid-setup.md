@@ -14,6 +14,7 @@ Treat OIDC as a change to account provisioning and the public proxy. Keep a work
 ## Verify and troubleshoot
 
 - Check `/_matrix/client/v3/login` for the intended SSO provider. If it is absent, check whether Synapse loaded the provider configuration and can reach the issuer's OIDC discovery endpoint over trusted HTTPS.
+- The desktop client shows **Sign in with CitizenID** for any `m.login.sso` flow. It looks for a provider ID matching `citizenid` case-insensitively, otherwise it selects the first listed provider. Check the actual provider and browser destination before signing in. This build does not publish a verified RSI claim from that login.
 - For `invalid redirect_uri`, compare scheme, hostname, path and trailing slash with the exact registered callback. A 404 may mean the proxy never passed the callback to Synapse.
 - Test a permitted identity, an ineligible identity and repeat sign-in. Confirm repeat sign-in returns to the same account. Check that local administrator access still works before relying on SSO.
 - Before disabling a custom provider, arrange another sign-in method for affected members. Revert the provider and proxy configuration together. Removing SSO does not give those accounts passwords.

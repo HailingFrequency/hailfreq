@@ -2,7 +2,7 @@
 
 Hailing Frequency (Hailfreq) is an open-source voice and text chat app for Windows and Linux. Your community can host its own server. Talk to your crew on one channel while you listen to another. We call these radio channels *nets*.
 
-[First call in the Lounge](docs/ALPHA.md) · [Downloads](#downloads) · [Host a server](#self-hosting) · [All guides](docs/README.md) · [Changelog](CHANGELOG.md)
+[Get started](docs/GETTING_STARTED.md) · [First call in the Lounge](docs/ALPHA.md) · [Downloads](#downloads) · [Host a server](#self-hosting) · [All guides](docs/README.md) · [Changelog](CHANGELOG.md)
 
 ![Hailing Frequency v0.4.0-alpha.3 Lounge. The mining crew is chatting in #general, with General Voice set to push-to-talk and Scout radio set to listen only.](docs/images/lounge-v0.4.0-alpha.3.png)
 
@@ -13,10 +13,9 @@ Hailing Frequency (Hailfreq) is an open-source voice and text chat app for Windo
 | Version | Where to start |
 | --- | --- |
 | **Desktop v0.4.0-alpha.3** · preview shown here | [Tagged source](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3) · [Build for Windows or Linux](client/docs/build.md) · [First call checklist](docs/ALPHA.md) |
-| **Desktop v0.3.0** · original net panel | [Windows installer and Linux AppImage](https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0) · [Guide for the Monitor button](docs/GETTING_STARTED.md) |
-| **Server kit v0.3.1** | [Download the server kit](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1) · [Installation guide](server/README.md) |
+| **Server kit v0.3.1** · separate server package | [Download the server kit](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1) · [Which server do I need?](server/README.md#which-server-do-i-need) |
 
-**The v0.4.0-alpha.3 downloads aren't public yet.** Ask your organizer which build to use. Check the file's SHA-256 before running it. The Windows installers are unsigned. [Build provenance](client/docs/build.md#verifying-build-provenance) lets you check where a build came from, but it doesn't replace code signing.
+**The v0.4.0-alpha.3 downloads aren't public yet.** Ask your organizer which build to use. Check the file's SHA-256 before running it. The Windows installer is unsigned. [Build provenance](client/docs/build.md#verifying-build-provenance) lets you check where a build came from, but it doesn't replace code signing.
 
 ## Join a server
 
@@ -71,13 +70,13 @@ Hailfreq encrypts voice on your device with SFrame before LiveKit relays it. Loo
 
 For the released [server kit](server/README.md), you'll need a domain and a Linux host with a public IPv4 address. The guide covers Docker Compose v2 and [rootless Podman](server/docs/pasta-networking.md). The v0.3.1 archive omits a required `Caddyfile`. **[Create and validate it](server/docs/deployment.md#supply-the-missing-caddyfile) before starting the server.**
 
-For v0.4.0 community features, use the [matching development bridge](server/bridge/README.md). The released kit alone doesn't provide role-based channel discovery or ship radio. Back up and rehearse a full restore before upgrading. Once you save typed roles, older bridges can't read the new policy format.
+For the v0.4.0 preview, [choose the matching server setup](server/README.md#which-server-do-i-need). The released kit alone doesn't provide role-based channel discovery or ship radio. The [experimental bridge](server/bridge/README.md) is a separate installation. Back up and rehearse a full restore before upgrading an existing bridge. Once you save typed roles, older bridges can't read the new policy format.
 
 ## Known limitations
 
 - On Wayland, Hailfreq can't verify which app has focus. If a shortcut should work only in a particular game, use the on-screen button instead. [Background shortcut requirements](docs/ALPHA.md#using-shortcuts-outside-hailfreq)
 - The optional Star Citizen integration reads your local `Game.log`. If the game omits a ship destruction event, the ship's net may stay open.
-- The Lounge doesn't have screen sharing beside its voice controls. The older net panel has a separate **Share** button.
+- Screen sharing isn't available in the Lounge.
 - Bridges don't automatically fail over or discard duplicate audio. Choose one operator per bridge.
 - The desktop app doesn't currently support macOS.
 

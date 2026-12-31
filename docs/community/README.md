@@ -1,13 +1,16 @@
 # Set up a community
 
-A community has a name and a server address. Check both. A local nickname or theme does not authenticate a server. A home server administrator chooses the first community owner explicitly. The owner can then customize the community without receiving server administrator rights.
+These steps use the **v0.4.0-alpha.3 desktop source** and the [matching development bridge](../../server/bridge/README.md), not the standalone `kit-v0.3.1` archive. On a fresh bridge, the operator must opt in to the [approval module](../../server/bridge/README.md#optional-account-requests-single-process-bridge-only) before community setup is available.
+
+Check the server address as well as the name. A local nickname or theme does not authenticate a server. To appoint the first owner, a homeserver administrator clicks the server name above the channels, selects **Server settings → Choose a community owner** and confirms the owner's full Matrix ID. Ownership does not grant server administrator rights.
 
 ## Start small
 
-1. Open the server name above the channels → **Server settings → Community setup** on the matching bridge. Pick a starting template or start from scratch. Give the community a name, a short welcome and an optional prompt for choosing interests. The welcome and prompt are visible to enrolled accounts. Do not put private invitation links in either.
-2. On a fresh community, keep it simple, choose **Hierarchical** and enter levels highest first, or create roles by hand. Starter levels are unassigned and grant no administration. Templates do not create rooms or publish content. Existing custom roles disable bulk rank creation. Use **Community roles** to review them individually.
-3. Choose Lounge shortcuts. For example a book club might keep events and turn off the hangar and fleet links. These are presentation controls, not access restrictions. Review the draft and save once.
-4. Use **Role assignments** to check the full account ID, explicitly enroll existing local players, and then edit roles. Registration, enrollment, role assignment, room membership and microphone activation are separate decisions.
+1. As owner, open **Server settings → Community setup**. Pick a starting template or start from scratch. Give the community a name, a short welcome and an optional prompt for choosing interests. The welcome and prompt are visible to enrolled accounts. Do not put private invitation links in either.
+2. Choose **Simple** for no levels, **Hierarchical** to enter levels highest first, or **Custom** to create roles by hand later. Starter levels are unassigned and grant no administration. Templates do not create rooms or publish content. Existing custom roles disable bulk rank creation. Use **Community roles** to review them individually.
+3. Choose Lounge shortcuts. For example a book club might keep events and turn off the hangar and fleet links. These are presentation controls, not access restrictions. Choose **Review setup → Save community**.
+4. If you have no managed rooms yet, open **Server settings → Channel settings → Create**. Add a category and then a text or voice channel, or bring an existing net under management.
+5. For existing local accounts, open **Role assignments**, check the full account ID and choose **Add to community** before editing roles. Registration, enrollment, role assignment, room membership and microphone activation are separate decisions.
 
 ## Roles, access and onboarding
 
@@ -26,14 +29,15 @@ Use one community invitation per person and let people choose rooms. A direct in
 1. As owner, open **Channel settings → Channels → New member preview**. **Starter label only** models a new enrollee without custom roles or personal exceptions. A role preview models just that role. Counts are for active channels across the server, not categories or actual joins.
 2. For a blocked channel, check **Permissions** on the parent and child. If it should be restricted, grant View to the intended channel role and assign that role explicitly under **Role assignments**. Do not open a private team to everyone just to fix one person's access.
 3. Pick a category. Draft its eligible listings, or check only the channels you want. Inspect **Preview changes** and the audience before **Save changes**. Listing includes the parent. It does not grant View, and the preview role does not limit who can discover the listed channels. Leave private areas unchecked.
-4. In **Invite links**, leave **Optional direct invitations** on **Community only**. The recipient signs in after approval and uses **Browse channels**. **Join both** adds only the parent and selected room, without connecting audio. Joining can still be rate limited; respect the cooldown. Use the optional direct invitations only for deliberate exceptions. Anyone with a direct link can see its included room names.
-5. Verify with a non-owner account. For a delayed sidebar, wait for the displayed cooldown or refresh when offered. Zero eligible channels can mean missing enrollment, a blocked parent or no listings; an empty sidebar alone does not distinguish them.
+4. Ask a **homeserver administrator** to open **Server settings → Invite links** while account requests are enabled. Keep **Require administrator approval** checked and **Optional direct invitations** on **Community only**. Use direct invitations only for deliberate exceptions. Anyone with the link can preview the included room names.
+5. New members request an account with the link and sign in after approval and activation. Existing users sign in first and use **Server settings → Community invitations** to request access. Once enrolled, open **Browse channels**. **Join both** adds only the parent and selected room, without connecting audio.
+6. Verify with a non-owner account. For a delayed sidebar, wait for the displayed cooldown or refresh when offered. Zero eligible channels can mean missing enrollment, a blocked parent or no listings; an empty sidebar alone does not distinguish them.
 
 ## Themes and hosting
 
 - [Make a theme](themes/README.md) — offline packs, palettes and safety boundaries.
-- [Prepare a private installation](hosting.md) — dry run only, separate deployments, no hosted service required.
+- [Prepare a private installation](hosting.md) — validate a separate deployment offline and optionally save a new configuration file without starting services.
 
 Older bridges do not support community setup, role types or combined requirements. Do not reimport an existing community as a workaround. Keep a compatible desktop available and plan any server upgrade separately.
 
-**Important:** Layout v1 exports cannot preserve typed roles or compound requirements and will be refused rather than dropping those restrictions. Before changing an existing server, require a verified full pre-upgrade backup. Do not downgrade the bridge alone: restore the matching pre-upgrade data and software together, or repair forward. Read the compatibility section of `server/bridge/README.md` before planning a change.
+**Important:** Layout v1 exports cannot preserve typed roles or compound requirements and will be refused rather than dropping those restrictions. Before changing an existing server, require a verified full pre-upgrade backup. Do not downgrade the bridge alone: restore the matching pre-upgrade data and software together, or repair forward. Read [compatibility and recovery](../../server/bridge/README.md#compatibility-and-recovery--read-before-upgrading) before planning a change.

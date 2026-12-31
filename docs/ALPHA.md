@@ -1,18 +1,28 @@
 # First call with Hailing Frequency v0.4.0-alpha.3
 
-Use two test accounts on a community you trust. No game is required. If you see **Monitor** rather than **Talk** and **Listen**, follow the [v0.3.0 guide](GETTING_STARTED.md) instead.
+For your first call in the **v0.4.0-alpha.3 Lounge**, ask a friend to meet you in the same voice room. Choose **Talk** to join muted. Choose **Listen** on a second room if you want to hear it without sending your microphone there. No game is required.
+
+Use a verified test build or [build from the tagged source](../client/docs/build.md) for [v0.4.0-alpha.3](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3). The alpha downloads aren't public yet.
 
 ## Before you start
 
-- Confirm you have the same desktop build. The [development bridge](../server/bridge/README.md) from this revision supports the new community settings. The old kit is not a substitute. For a fresh community, see [owner setup](community/README.md).
-- Compare the SHA-256 with the value supplied separately by your organizer. Use `Get-FileHash` in PowerShell or `sha256sum` on Linux. Local builds are unsigned. Stop on a mismatch or a security block. On Windows extract the entire ZIP and start `Hailfreq.exe` from that folder. On Linux make the AppImage executable and start it as your desktop user.
-- Use tray **Quit** before switching builds. Closing the window only hides it. Use a separate OS test account to isolate a new install. Don't clear an existing profile or reset encryption to fix a sign-in problem.
+- Check that everyone is using the same desktop build. For role-based channel discovery, the host needs a [matching bridge](../server/README.md#which-server-do-i-need). A desktop update doesn't upgrade the server. For a fresh community, see [owner setup](community/README.md).
+- Compare the SHA-256 with the matching `SHA256SUMS.txt` or a checksum supplied separately by your organizer. Use `Get-FileHash` in PowerShell or `sha256sum` on Linux. The `.intoto.jsonl` files are for [verifying the build](../client/docs/build.md#verifying-build-provenance), not for installation. Stop on a mismatch or a security block.
+- Use **Quit** in the tray before switching builds. Closing the window only hides it. Use a separate OS test account to isolate a new install. Don't clear an existing profile or reset encryption to fix a sign-in problem.
+
+### Start the build you have
+
+| File | What to do after verification |
+| --- | --- |
+| `Hailfreq-0.4.0-alpha.3-x64.exe` | Run the Windows x64 installer for your account. It's unsigned. You don't need to extract it. |
+| `Hailfreq-0.4.0-alpha.3-x86_64.AppImage` | Make the file executable and launch it as your regular Linux user. |
+| Separate Windows test ZIP from your organizer | Extract the **whole folder** and start `Hailfreq.exe` inside it. This is a different package from the installer. |
 
 ## Join the group
 
-1. If your session reopens, keep it. Otherwise paste the private invitation into the server field and verify the domain. For new accounts, check the lowercase login ID and display name before submitting. Your registration may need approval. Keep the receipt private and share only the short reference with the organizer. Already have an account? Sign in instead of registering again.
+1. If your session reopens, keep it. Otherwise use your organizer's server address or private community invitation and verify the domain. Already have an account? Sign in instead of registering again. If you're requesting a new account, check the lowercase login ID and display name before submitting. Your registration may need approval. Keep the receipt private and share only the short reference with the organizer.
 2. Store any new recovery key privately. Check your mic and headphones in audio setup. Once you're a community member, open **Browse channels** in the Lounge. **Join both** adds the category and the room you selected. Accept direct invitations separately. Joining a room doesn't connect voice or start the mic.
-3. Send a message and confirm you get a reply. If **Browse channels** is missing, ask the owner to check your enrollment. For a missing room, ask them to check the [category, room permissions and listings](community/README.md#welcome-members-without-a-five-room-limit).
+3. Send a message and confirm you get a reply. If **Browse channels** is missing, ask whether the server supports it and whether you're enrolled. For a missing room, ask the owner to check the [category, room permissions and listings](community/README.md#welcome-members-without-a-five-room-limit).
 
 **Owner:** Keep the Lounge open and stay out of calls while new members join. Your client can prepare encrypted voice when it sees a new join and verifies access. If you were offline or a member still can't hear the call, check [voice setup and recovery](../client/radio/matrix/README.md#community-setup) before creating another room or sending more invitations.
 

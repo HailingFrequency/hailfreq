@@ -1,22 +1,23 @@
 # Hailing Frequency guides
 
-**Joining someone else's server?** You only need the [desktop app and first radio check](GETTING_STARTED.md). Ask your organizer which net to use. You don't need Docker or a game account to run the desktop app with a local login.
+**First call in the Lounge?** [Start with v0.4.0-alpha.3](ALPHA.md). Ask your organizer which desktop build to use if your screen looks different. You don't need Docker or a game account to sign in with a local account.
 
-**Trying v0.4.0-alpha.3?** Use the [alpha checklist](ALPHA.md) for a two-person call. Community owners can start with [room access, roles and themes](community/README.md).
+**Hosting a community?** [Choose a server setup](../server/README.md#which-server-do-i-need) before installing anything. The desktop and server kit use separate version numbers.
 
 ## Pick the guide that matches your screen
 
 | What you see | Where to start |
 | --- | --- |
-| **Monitor** or **Monitoring** beside each net | [Desktop v0.3.0: sign in and check voice](GETTING_STARTED.md#talk-to-your-group) |
-| **Talk** and **Listen** in the Lounge | [Development client: set up a room or accept an invitation](../client/radio/matrix/README.md#first-login-in-the-lounge) |
-| An operation with a roster and crew assignments | [Development client: try a small operation](../client/radio/matrix/README.md#try-a-small-operation) |
+| **Talk** and **Listen** in the Lounge | [Desktop v0.4.0-alpha.3: install and make a first call](ALPHA.md) · [Rooms and invitations](../client/radio/matrix/README.md#first-login-in-the-lounge) |
+| A server address or invitation, but no account yet | [Get started with Hailing Frequency](GETTING_STARTED.md) |
+| An operation with a roster and crew assignments | [Desktop v0.4.0-alpha.3: try a small operation](../client/radio/matrix/README.md#try-a-small-operation) |
 | **Run flight check** in a browser | [Linux radio test bench](../client/radio/README.md), a separate experiment with sample crews |
 
 ## Run a community
 
-- [Install the released server kit](../server/README.md). The archive leaves out a required `Caddyfile`. [Create and validate it](../server/docs/deployment.md#supply-the-missing-caddyfile) before starting Compose.
-- [Test the development server behind an existing proxy](../server/bridge/README.md). Use a separate installation and matching development client. This is not an upgrade procedure for the released kit.
+- [Install the published server kit v0.3.1](../server/README.md#quick-start). The archive leaves out a required `Caddyfile`. [Create and validate it](../server/docs/deployment.md#supply-the-missing-caddyfile) before starting Compose.
+- [Test the experimental bridge behind an existing proxy](../server/bridge/README.md). Use a separate installation and matching client. This is not an upgrade procedure for the released kit.
+- [Set up room access, roles and themes](community/README.md) on a compatible bridge.
 - [Understand the voice authorization service](../server/livekit-auth/README.md), including when membership changes take effect.
 - [Read the privacy model](../SECURITY.md#threat-model) before choosing what to share. Your server operator can see room membership and connection metadata.
 

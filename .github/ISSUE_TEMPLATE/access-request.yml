@@ -32,7 +32,7 @@ body:
       options:
         - Voice (push-to-talk and net priority)
         - Star Citizen integration (ship nets from Game.log)
-        - Screen sharing in the original net panel
+        - Lounge text and voice channels
         - Net bridges (for Star Citizen groups coordinating with allies)
         - Multiple servers (for members of several Star Citizen groups)
         - General use

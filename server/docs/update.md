@@ -8,7 +8,7 @@ A kit release includes Compose, scripts and templates. Pulling images alone leav
 2. Download the target archive into a new private directory and verify it against **that release's** checksum. [The v0.3.1 commands](../README.md#download-and-verify) apply only to that version. Never extract over a working installation.
 3. Compare the Compose file, image references, entrypoints, templates, mounts and ports. Review [Synapse upgrade notes](https://element-hq.github.io/synapse/latest/upgrade.html) for each intervening version. Plan PostgreSQL major-version migrations separately. Stop if the target requires a migration you haven't rehearsed.
 4. Merge local configuration into the staged files. Preserve the original identity, actual project name, volume mappings, `.env`, proxy routes and private credentials. `kit-v0.3.1` requires a separate `Caddyfile` that the archive omits. Check for overrides and confirm `LIVEKIT_AUTH_IMAGE` selects the intended image. Validate the configuration with `docker compose config --quiet`.
-5. Rehearse the change and rollback on an isolated host. The kit uses fixed container and network names and host networking. **Never start the staged copy beside the live stack.** Review changes in access rules before applying them.
+5. Rehearse the change and rollback on an isolated host. The kit uses fixed container and network names and host networking. **Never start the staged copy beside the live stack.** Review changes in access rules before applying them. For `kit-v0.3.1`, verify Debian package access during rehearsal and maintenance: `--pull never` stops image pulls, not the Synapse entrypoint’s `apt-get` on every start.
 
 ## During the maintenance window
 

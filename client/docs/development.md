@@ -22,7 +22,7 @@ For sign-in tests, use a disposable account on a test homeserver with HTTPS. On 
 - [Matrix](../src/renderer/matrix/) handles rooms and encryption. For SDK changes, check [crypto.ts](../src/renderer/matrix/crypto.ts) against the types installed from [the lockfile](../package-lock.json).
 - [Voice](../src/renderer/voice/) handles connections and push-to-talk.
 
-On Wayland, the [native hold-key listener](../src/main/nativeKeyListener.ts) is unavailable and ordinary nets can't check window focus. A global toggle can transmit in another app. [Ship radio shortcuts](../radio/matrix/README.md#push-to-talk-while-playing) won't activate there with focus restrictions enabled.
+On Linux, [Lounge and ship radio global shortcuts](../src/main/stationShortcuts.ts) use the desktop GlobalShortcuts portal, not the [legacy hold-key listener](../src/main/nativeKeyListener.ts). Wayland cannot verify the foreground app. With **PTT focus** restrictions enabled, use the on-screen talk buttons there: [Lounge talk shortcuts](../src/renderer/voice/loungeInput.ts) and [global ship radio PTT](../radio/matrix/README.md#push-to-talk-while-playing) require a verified match. The [legacy net controller](../src/renderer/voice/PttController.ts) instead allows a global toggle through when focus is unknown.
 
 ## Add an IPC channel
 

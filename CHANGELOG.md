@@ -1,10 +1,12 @@
 # Changelog
 
-Hailing Frequency has two release lines. [Desktop downloads](https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0) use `v` tags. [Server kits](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1) use `kit-v` tags. You can find all published files on the [Releases page](https://github.com/HailingFrequency/hailfreq/releases).
+Hailing Frequency versions the desktop and server kit separately. See [which server to use](server/README.md#which-server-do-i-need) before installing the published [server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1).
 
 ## Unreleased
 
 ### Desktop v0.4.0-alpha.3 candidate
+
+The [alpha source](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3) is tagged. Its downloads aren't public yet. Follow the [first call checklist](docs/ALPHA.md) if you have a test build.
 
 - Preview the lowercase login ID and display name before requesting an account. Previously issued IDs and saved requests are unchanged.
 - [Preview channel listings](docs/community/README.md#welcome-members-without-a-five-room-limit) as a newcomer or a role, draft eligible channels in one category, and review before publishing. A community invitation can lead to more than five channels without sending a batch of room invitations.
@@ -25,7 +27,7 @@ Hailing Frequency has two release lines. [Desktop downloads](https://github.com/
 
 ### Lounge and community management
 
-These candidates include the desktop development changes listed under 0.3.1 in June. There was no desktop v0.3.1 download. Use the [alpha checklist](docs/ALPHA.md) for the Lounge and the [original desktop guide](docs/GETTING_STARTED.md) for v0.3.0.
+The June notes used 0.3.1 for desktop work now included in the v0.4.0 preview. There was no desktop v0.3.1 download. `kit-v0.3.1` is a server release.
 
 - Read and search loaded messages in a text room while staying on a voice call. Choose **Talk** for your microphone destination and **Listen** for other rooms. A new Talk selection starts muted.
 - Set up a shared General area, invite people to specific rooms and refresh voice access after they join. [First login and invitations](client/radio/matrix/README.md#first-login-in-the-lounge)
@@ -42,15 +44,15 @@ These candidates include the desktop development changes listed under 0.3.1 in J
 ### Server and development changes
 
 - The development [authorization service](server/livekit-auth/README.md) checks membership and permissions when issuing voice access and periodically rechecks active sessions. Removal is not instantaneous. Ship radio requires the matching development client and service.
-- The server source updates LiveKit to 1.12.0. The desktop source updates the Matrix SDK, React, Electron tooling and test dependencies. These changes don't update existing downloads or running servers.
+- The kit's [source Compose file](server/compose.yml) specifies LiveKit `v1.12.0`. The separate [experimental bridge](server/bridge/compose.yaml) specifies `v1.14.1`. The published kit still specifies `v1.7`. The desktop source updates the Matrix SDK, React, Electron tooling and test dependencies. These changes don't update existing installations.
 - Added tests for invitations, imports, registration and permissions, plus [packaged desktop checks](client/radio/packaged/README.md) for login, restart and encrypted voice. Pull requests to `master` run type checks and unit tests.
 - Added build provenance steps to the desktop release workflow. Check the assets for the specific release you're installing; this change does not sign older installers.
 
-[Changes since desktop v0.3.0](https://github.com/HailingFrequency/hailfreq/compare/v0.3.0...master) · [Changes since server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/compare/kit-v0.3.1...master)
+[Changes since the desktop alpha tag](https://github.com/HailingFrequency/hailfreq/compare/v0.4.0-alpha.3...master) · [Changes since server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/compare/kit-v0.3.1...master)
 
 ## Release history
 
-These entries describe each version at the time it shipped. For a new installation, use the [desktop guide](docs/GETTING_STARTED.md) or the [server guide](server/README.md). Earlier notes use the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format and [semantic versioning](https://semver.org/spec/v2.0.0.html).
+These entries describe each version at the time it shipped. For setup, choose the [desktop guide](docs/GETTING_STARTED.md) or the [server guide](server/README.md). Earlier notes use the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format and [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [kit-0.3.1] - 2026-05-30
 

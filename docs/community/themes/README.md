@@ -1,8 +1,16 @@
 # Make a Hailing Frequency theme
 
-Open the bottom-left personal gear → Account → **Open Theme Studio**. Start with a built-in palette, give your copy a distinctive name, change one control at a time and watch the preview. Try both a small and large window. Check selected channels, unread text, input fields, settings dialogs and keyboard focus. Apply a personal theme to this account on this server, or switch back to Dark. Export a copy before experimenting further.
+Theme Studio is in the **v0.4.0-alpha.3 desktop source**. You don't need community owner rights to make a personal theme.
 
-On a supporting server, save a community profile in **Community setup** first. The owner can then use **Server settings → Theme Studio**. Publishing offers a theme to enrolled members. It does not force a different appearance or send anything to a public gallery. Members can opt in under the personal Theme selector. Remove a shared theme in Community setup; personal copies are independent.
+1. Open the bottom-left personal gear → **Account → Open Theme Studio**. Pick a starter, choose **Duplicate** and give your copy a distinctive name. Try the [Coast walkthrough](../../../client/src/renderer/themes/README.md#make-coast) for an example.
+2. Change one control at a time and watch the preview. **Export** any design you want to keep. **Apply for me** replaces the personal theme saved locally for this account on this server.
+3. Try small and large windows. Check selected channels, unread text, input fields, settings dialogs and keyboard focus. To switch back, choose **Dark** under **Account → Theme**.
+
+## Share with your community
+
+On the [matching development bridge](../README.md), the owner saves a profile in **Community setup** first. Then open **Server settings → Theme Studio**. To publish a personal design, **Import** the exported file here. Choose **Review publish → Publish to community** to replace the shared theme. Enrolled members can opt in under **Account → Theme**. Anyone already using the community theme will see the update. Nothing goes to a public gallery.
+
+To withdraw it, select **Remove community theme** in **Community setup**, review and save. Personal copies are independent.
 
 ## Starter gallery
 
@@ -10,7 +18,7 @@ Import [Northern Lights](northern-lights.hftheme), [Reading Room](reading-room.h
 
 ## File format, version 1
 
-A `.hftheme` is UTF-8 JSON up to 4 KiB, not a program or a ZIP archive. Copy a starter file, keep every key, and edit only the values. `version` must be 1. Use a short plain-text `name` (up to 48 UTF-16 units), `font` (`sans`, `mono` or `display`), an integer `radius` from 0 to 16, and `colors` with these six-digit `#RRGGBB` values:
+A `.hftheme` is UTF-8 JSON up to 4 KiB, not a program or a ZIP archive. Copy a starter file, keep every key and edit only the values. `version` must be 1. Start `name` with a letter or number. Use only letters, combining marks, numbers, spaces and `&'!_-`, with no trailing space and at most 48 UTF-16 units. Choose `sans`, `mono` or `display` for `font` and a whole number from 0 to 16 for `radius`. Set all ten `colors` to six-digit `#RRGGBB` values:
 
 | Color | Use |
 |---|---|
@@ -25,6 +33,6 @@ A `.hftheme` is UTF-8 JSON up to 4 KiB, not a program or a ZIP archive. Copy a s
 | soft | Selected background |
 | ink | Text over accent |
 
-Keep text readable on every surface. Aim for at least 4.5:1 for body text and 3:1 for control outlines. Check accent against both ink and selection backgrounds. Warnings, mute controls and security state should not depend on color alone. Reset to a built-in theme if a design is uncomfortable.
+Theme Studio requires **4.5:1 contrast** for `text`, `sub`, `accent` and the fixed transmit, warning and mute colors against each of `frame`, `bg`, `panel`, `field` and `soft`. It also checks `ink` against `accent`. If you can't apply or export, check the footer for the failing pair. The `line` border is decorative. Warnings, mute controls and security state should not depend on color alone.
 
 Version 1 does not accept CSS, scripts, arbitrary fonts, image URLs or embedded art. A guild can recreate its palette without redistributing its private assets. Sharing a theme does not give anyone access to a server.
