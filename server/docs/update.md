@@ -1,24 +1,29 @@
-# Updating Hailfreq Server
+# Update a server kit safely
+
+A kit release includes Compose, scripts and templates. Pulling images alone leaves the old files in place. A checkout of `master` can also introduce development overrides. Use a versioned **server kit** release, not the desktop tag or the [experimental bridge](../bridge/README.md).
+
+## Before downtime
+
+1. From your active installation, record `docker compose ps -a` and `docker compose images` privately. Save the project name, volume mappings, current files and exact rollback images. Check free space for backups and both image sets.
+2. Download the target archive into a new private directory and verify it against **that release's** checksum. [The v0.3.1 commands](../README.md#download-and-verify) apply only to that version. Never extract over a working installation.
+3. Compare the Compose file, image references, entrypoints, templates, mounts and ports. Review [Synapse upgrade notes](https://element-hq.github.io/synapse/latest/upgrade.html) for each intervening version. Plan PostgreSQL major-version migrations separately. Stop if the target requires a migration you haven't rehearsed.
+4. Merge local configuration into the staged files. Preserve the original identity, actual project name, volume mappings, `.env`, proxy routes and private credentials. `kit-v0.3.1` requires a separate `Caddyfile` that the archive omits. Check for overrides and confirm `LIVEKIT_AUTH_IMAGE` selects the intended image. Validate the configuration with `docker compose config --quiet`.
+5. Rehearse the change and rollback on an isolated host. The kit uses fixed container and network names and host networking. **Never start the staged copy beside the live stack.** Review changes in access rules before applying them.
+
+## During the maintenance window
+
+Notify members that voice and chat may disconnect. Drain calls, block new traffic and take a [consistent backup](backup.md#make-a-consistent-recovery-set). Leave the old stack stopped instead of restarting it at the end of that backup step. Do not proceed without a verified recovery path.
+
+Activate the reviewed files at the intended install path with the same project and volumes. Use only the reviewed images. The released kit uses floating tags, including `latest` for its default authorizer, so a blanket pull can change more than you intended. Recreate containers to pick up changed bind mounts and environment values. For current Docker Compose v2, once all target images are available locally:
 
 ```bash
-cd tactical-radio/server
-git pull
-docker compose pull
-docker compose up -d
+docker compose config --quiet &&
+docker compose up -d --force-recreate --pull never &&
+docker compose ps -a
 ```
 
-## What happens
+Synapse can migrate its schema on startup. Check [service health and discovery](deployment.md#check-the-server), existing account sign-in, room access, media, two-way chat and voice before reopening to members. A running container alone doesn't establish a successful upgrade.
 
-- Synapse runs database migrations automatically on startup.
-- Caddy reloads its config without dropping connections.
-- LiveKit and coturn restart with zero-downtime if running multi-node (not relevant for single-VPS).
+## If an upgrade fails
 
-## Pinning versions
-
-The `compose.yml` pins major versions of every image. To upgrade Synapse from `v1.122.0` to a newer release, edit `compose.yml` and bump the tag, then `docker compose pull && docker compose up -d`.
-
-Always check Synapse upgrade notes before upgrading: https://element-hq.github.io/synapse/latest/upgrade.html
-
-## Backup before upgrading
-
-Always take a fresh Postgres dump before any version upgrade. See [`backup.md`](backup.md).
+Keep traffic closed. Record which containers started and whether migrations ran. Preserve the failed state for diagnosis. Don't retry blindly or point an older image at a migrated database. Restore the matching pre-upgrade files, images and volume set on an isolated host, verify them and plan the cutover. Changes made since the backup can be lost. Never use `docker compose down -v` or prune volumes to fix an upgrade.

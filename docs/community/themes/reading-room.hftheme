@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "Reading Room",
+  "colors": {
+    "frame": "#15120F",
+    "bg": "#1E1A18",
+    "panel": "#28231F",
+    "field": "#352E27",
+    "line": "#726253",
+    "text": "#FFF9EC",
+    "sub": "#E3D1B9",
+    "accent": "#FFCC82",
+    "soft": "#4C3620",
+    "ink": "#291F11"
+  },
+  "font": "sans",
+  "radius": 8
+}

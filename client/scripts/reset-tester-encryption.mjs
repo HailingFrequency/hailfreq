@@ -13,7 +13,7 @@
  * src/renderer/matrix/crypto.ts (bootstrap* helpers).
  *
  * Usage:  node scripts/reset-tester-encryption.mjs <homeserver> <user> <password>
- * e.g.    node scripts/reset-tester-encryption.mjs https://rpk.chat tester2 'R2zAbpmv0A4B9wVe'
+ * Use only disposable lab accounts. Never put real credentials in shell history.
  */
 import { createClient } from "matrix-js-sdk";
 

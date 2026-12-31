@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  claimDevice,
+  DeviceError,
   devicePrefix,
   validateDevice,
 } from "../../src/renderer/matrix/deviceStore";
@@ -64,4 +66,37 @@ describe("saved Matrix device", () => {
     await expect(validateDevice(record)).rejects.toThrow(/retry/i);
     await expect(validateDevice(record)).rejects.toThrow(/sign in/i);
   });
+});
+
+it("waits briefly for an outgoing writer but never steals a live device", async () => {
+  vi.useFakeTimers();
+  let held = true;
+  const request = vi.fn(async (name, options, callback) => {
+    expect(options).toEqual({ ifAvailable: true });
+    if (held) return callback(null);
+    held = true;
+    await callback({ name });
+    held = false;
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  try {
+    const opening = claimDevice("lab");
+    const opened = opening.catch(e => e);
+    held = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    const release = await opened;
+    expect(release).toBeTypeOf("function");
+    expect(held).toBe(true);
+    const busy = claimDevice("lab").catch(e => e);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await busy).toBeInstanceOf(DeviceError);
+    expect((await busy).message).toMatch(/tray/i);
+    expect(held).toBe(true);
+    release();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(held).toBe(false);
+    expect(request.mock.calls.length).toBeLessThan(30);
+  } finally {
+    vi.useRealTimers();
+  }
 });

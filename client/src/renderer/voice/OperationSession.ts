@@ -18,6 +18,7 @@ export class OperationSession {
   private filter?: Awaited<ReturnType<typeof prepareFanFilter>>;
   private stopFilter?: () => void;
   private request = 0;
+  private readonly lifetime = new AbortController();
   private ordersReady = false;
   private readonly keys = new Map<string, string>();
   constructor(
@@ -29,6 +30,9 @@ export class OperationSession {
     private onMicEnded?: () => void,
   ) {}
 
+  get enhanced() {
+    return this.lease.enhanced;
+  }
   get mixer() {
     return this.lease.mixer;
   }
@@ -93,16 +97,16 @@ export class OperationSession {
         throw Error("Key changed");
     }
   }
+  private filterFailed() {
+    if (this.closed) return;
+    this.close();
+    this.onFilterError?.();
+  }
   async selectMic(suppressFans = false) {
     if (!this.ready || this.mic) return;
     const generation = ++this.request;
-    if (suppressFans) {
-      const filter = await prepareFanFilter(() => {
-        if (!this.closed) {
-          this.close();
-          this.onFilterError?.();
-        }
-      });
+    if (suppressFans || this.enhanced) {
+      const filter = await prepareFanFilter(() => this.filterFailed(), this.lifetime.signal);
       if (!this.ready || generation !== this.request) {
         filter.close();
         return;
@@ -150,7 +154,13 @@ export class OperationSession {
       !this.plan.routes.includes(route)
     )
       return;
-    const filtered = this.filter?.start(this.mic);
+    let filtered;
+    try {
+      filtered = this.filter?.start(this.mic);
+    } catch (error) {
+      this.filterFailed();
+      throw error;
+    }
     this.stopFilter = filtered?.stop;
     const track = filtered ? filtered.track : this.mic.clone();
     track.enabled = true;
@@ -173,6 +183,7 @@ export class OperationSession {
     this.ordersReady = false;
     this.muted = true;
     this.request++;
+    this.lifetime.abort();
     this.stopProcessing();
     this.filter?.close();
     this.filter = undefined;

@@ -87,11 +87,15 @@ def bind(service, config):
     service.retry_evictions = True
 
     async def retry():
-        if not service.ready or not service.retry_evictions or service.lock.locked:
+        if not service.retry_evictions or service.lock.locked:
             return
+        # Recheck memberships inherited on upgrade even on an idle server.
+        # Initialize before taking the lock: evictions trigger filter_event.
+        await ready(service)
         await service.lock.acquire()
         try:
-            await reconcile(service)
+            if service.ready and service.retry_evictions:
+                await reconcile(service)
         finally:
             service.lock.release()
 
@@ -107,10 +111,12 @@ async def handoff_ready(service, actor):
     for _, room in layout.flatten(await service.db(layout.categories)):
         if not await layout.binding(service.api, actor, room, False):
             return False
-        rules = await service.db(layout.rules_for, room["id"])
-        if not layout.resolve(actor, roles, ids, owner, rules)["rights"][
-            "view"
-        ] and await layout.joined(service.api, owner, room["id"]):
+        policy = await service.db(layout.room_policy, room["id"])
+        if policy is None:
+            return False
+        if (
+            policy.archived or not policy.rights(actor, roles, ids, owner)["view"]
+        ) and await layout.joined(service.api, owner, room["id"]):
             return False
     return True
 
@@ -125,24 +131,30 @@ async def reconcile(service):
     for category in categories:
         for item in [*category["channels"], category]:
             room = item["id"]
-            state = await service.api.get_room_state(room, [("m.room.member", None)])
-            accounts = [
-                account
-                for (_, account), event in state.items()
-                if account != owner
-                and event.content.get("membership") in ("join", "invite")
-            ]
+            state = await service.api.get_room_state(room, [(layout.MEMBER, None)])
+            accounts = layout.non_owner_members(state, owner)
             if not accounts:
                 continue
-            for account in await service.db(layout.denied_members, room, accounts):
+            denied = set(await service.db(layout.denied_members, room, accounts))
+            # Withdraw stale directory invites, not manual invites or existing
+            # joins merely because discovery was turned off.
+            for account in accounts:
+                event = state[(layout.MEMBER, account)]
+                content = {"reason": "Community view permission removed"}
+                if account not in denied:
+                    if not layout.requested_invite(
+                        event
+                    ) or await layout.request_current(service, event):
+                        continue
+                    content[layout.WITHDRAW_REQUEST] = event.event_id
                 try:
-                    await service.api.update_room_membership(
-                        owner,
-                        account,
-                        room,
-                        "leave",
-                        {"reason": "Community view permission removed"},
+                    leave = await service.api.update_room_membership(
+                        owner, account, room, "leave", content
                     )
+                    if leave is not None:
+                        await service.db(
+                            layout.record_eviction, room, account, leave.event_id
+                        )
                 except Exception:  # noqa: BLE001 - do not disclose affected member IDs
                     failed = True
     if failed:

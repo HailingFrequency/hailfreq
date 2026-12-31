@@ -2,7 +2,9 @@ import type { MatrixClient, MatrixEvent, Room } from "matrix-js-sdk";
 import { LEAD_REQUEST, LEAD_REPLY, OPERATION_EVENT } from "./operations";
 import {
   createCircuit,
+  hasCircuitCreation,
   matchesCircuit,
+  possibleRemoteCrew,
   validRoomId,
   type SeatInput,
 } from "./stationSetup";
@@ -284,7 +286,8 @@ export function unitRoom(client: MatrixClient, id: string, seen: SentDuty) {
     if (
       room.isSpaceRoom() ||
       room.getMyMembership() !== "join" ||
-      room.getCreator() !== seen.lead
+      room.getCreator() !== seen.lead ||
+      !hasCircuitCreation(room)
     )
       return false;
     const marker = get(room, "org.hailfreq.lead.room");
@@ -399,8 +402,7 @@ export function proposal(
     )
   )
     return;
-  const status = client.getRoom(report.roomId)?.getMyMembership();
-  if (status !== "join" && status !== "invite") return report;
+  if (possibleRemoteCrew(client, report.roomId)) return report;
 }
 export function adoptUnit(
   client: MatrixClient,

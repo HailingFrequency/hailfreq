@@ -15,8 +15,31 @@ export const channelRights = [
   "manage",
 ] as const;
 export type ChannelRight = (typeof channelRights)[number];
-// One overwrite per subject: @everyone, role ID or canonical @user:domain, unspecified = inherit.
+// Ordinary ACL subjects: @everyone, role ID or canonical @user:domain. Reserved !hf. rows only narrow View.
 export type Rules = Record<string, Partial<Record<ChannelRight, boolean>>>;
+export type Requirements = { minimum: string; mode: "any" | "all"; extras: string[] };
+
+// Validate the wire format separately from checking the live role directory.
+export function parseRequirements(rules: Rules): Requirements | null {
+  const result: Requirements = { minimum: "", mode: "any", extras: [] };
+  for (const key of Object.keys(rules)) {
+    if (!key.startsWith("!")) continue;
+    const match = /^!hf\.(minimum|any|all):([A-Za-z0-9_-]+)$/.exec(key);
+    const row = rules[key];
+    if (!match || row?.view !== true || Object.keys(row).length !== 1) return null;
+    const [, mode, id] = match;
+    if (mode === "minimum") {
+      if (result.minimum) return null;
+      result.minimum = id;
+    } else {
+      if (result.extras.length && result.mode !== mode) return null;
+      result.mode = mode === "all" ? "all" : "any";
+      result.extras.push(id);
+    }
+  }
+  return result;
+}
+
 export type LayoutRole = Draft & { id: string };
 export type LayoutChannel = {
   id: string;
@@ -43,7 +66,33 @@ export type LayoutPreview = {
   warnings: string[];
   source: "discord" | "native";
 };
+export type ImportRoom = {
+  revision: number;
+  kind: "category" | "text" | "voice";
+  name: string;
+  parentId: string;
+};
+export type ImportedRoom = {
+  actor: string;
+  revision: number;
+  roomId: string;
+  parentId: string;
+};
+export type ChannelAccess = { published: string[]; archived: string[] };
+export type DirectoryGroup = Pick<Category, "name" | "id"> & {
+  channels: Pick<LayoutChannel, "id" | "kind" | "name">[];
+};
+export type ChannelDirectory = {
+  actor: string;
+  revision: number;
+  categories: DirectoryGroup[];
+};
+export type ChannelRequest = Pick<ChannelDirectory, "actor" | "revision"> & {
+  roomId: string;
+};
 export type LayoutState = {
+  channelAccess?: ChannelAccess;
+  importRooms?: boolean;
   revision: number;
   actor: string;
   owner: boolean;
@@ -53,3 +102,10 @@ export type Inspection = {
   rights: Record<ChannelRight, boolean>;
   reasons: Record<ChannelRight, string>;
 };
+
+// Available entries come from the server's directory, never from client-side
+// role matching. They are not Matrix memberships or usable voice routes.
+export type Listings = { available: ChannelDirectory; order: string[] };
+export type LoungeLayout = LayoutState & { listings?: Listings; withheld?: string[]; enrolled?: boolean };
+export type SidebarReply = (LayoutState & Listings & { withheld: string[]; enrolled: boolean }) |
+  { actor: string; revision: number; unchanged: true };

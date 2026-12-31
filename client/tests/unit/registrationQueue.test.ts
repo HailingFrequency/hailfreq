@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RegistrationQueue } from "../../src/renderer/components/RegistrationQueue";
+import { RegistrationQueue, type QueuePage } from "../../src/renderer/components/RegistrationQueue";
 
 // Drive the badge effect in Node, with the real registration client and a fake clock.
 const hooks = vi.hoisted(() => ({
@@ -23,11 +23,41 @@ vi.mock("react", async (original) => ({
 const server = { url: "https://guild.test", token: () => "exercise" };
 const send = vi.fn<typeof fetch>();
 let cleanup: (() => void) | undefined;
-function render(open = false) {
+function render(open = false, settings?: Parameters<typeof RegistrationQueue>[0]["settings"]) {
   hooks.index = 0;
-  return RegistrationQueue({ server, open, setOpen: () => {} });
+  return RegistrationQueue({ server, open, setOpen: () => {}, settings });
 }
 const badge = () => renderToStaticMarkup(render());
+
+function shortcut(page: QueuePage) {
+  let show: ((target: QueuePage) => void) | undefined;
+  render(false, (open) => { show = open; return null; });
+  show!(page);
+}
+
+it.each([["history", "Registration history"], ["links", "Invite links"]] as const)(
+  "opens the requested %s view after confirming queue access", async (page, title) => {
+    send.mockResolvedValueOnce(Response.json({ pending: 0 }))
+      .mockResolvedValueOnce(Response.json({ requests: [], audit: [] }));
+    await mount();
+    shortcut(page);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(renderToStaticMarkup(render(true))).toContain(`aria-label="${title}"`);
+  },
+);
+
+it("only offers settings an invitation shortcut after count and rechecks the queue before opening links", async () => {
+  send.mockResolvedValueOnce(Response.json({ pending: 0 }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  const settings = vi.fn(() => null);
+  render(false, settings);
+  expect(settings).toHaveBeenCalledWith(undefined);
+  await mount();
+  shortcut("links");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(renderToStaticMarkup(render(true))).toContain("Server administrator access required.");
+  expect(badge()).toBe("");
+});
 async function mount() {
   render();
   cleanup = hooks.effect!();

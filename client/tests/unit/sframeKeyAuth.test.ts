@@ -22,6 +22,7 @@ function mockEvent(o: MockEventOpts) {
     getSender: () => o.sender,
     getContent: () => (o.keyBytes ? { key: b64(o.keyBytes), algorithm: "SFrame-AES-256" } : {}),
     isBeingDecrypted: () => false,
+    isEncrypted: () => true,
     isDecryptionFailure: () => o.decryptFail ?? false,
     getId: () => o.id ?? "evt",
     getTs: () => o.ts ?? 0,
@@ -38,11 +39,42 @@ function mockClient(events: ReturnType<typeof mockEvent>[], members: Record<stri
 }
 
 describe("SFrame key sender authorization (C1)", () => {
+  it("does not report a clear key as usable even during setup inspection", async () => {
+    const clear = { ...mockEvent({ sender: "@mod:hs", keyBytes: Array(32).fill(1) }), isEncrypted: () => false };
+    const client = mockClient([clear], { "@mod:hs": 50 });
+    await expect(fetchSframeKey(client, "!room:hs").then(() => undefined)).rejects.toThrow(/verify/i);
+  });
+
+  it("asks Matrix to open a loaded, unattempted event before declaring voice unavailable", async () => {
+    let opened = false;
+    const delayed = {
+      ...mockEvent({sender: "@mod:hs", keyBytes: [4, 2]}),
+      getType: () => opened ? SFRAME_KEY_EVENT : "m.room.encrypted",
+      shouldAttemptDecryption: () => !opened,
+    };
+    const client = mockClient([delayed], {"@mod:hs": 50});
+    client.decryptEventIfNeeded = async (event: unknown) => {
+      expect(event).toBe(delayed);
+      opened = true;
+    };
+    expect(await fetchSframeKey(client, "!room:hs")).toEqual(new Uint8Array([4, 2]));
+  });
+
+  it("does not mistake an unresolved authorized event for an empty voice history", async () => {
+    const event = {
+      ...mockEvent({sender: "@mod:hs", type: "m.room.encrypted"}),
+      shouldAttemptDecryption: () => true,
+    };
+    const client = mockClient([event], {"@mod:hs": 50});
+    client.decryptEventIfNeeded = async () => {};
+    await expect(fetchSframeKey(client, "!room:hs")).rejects.toThrow(/sync/i);
+  });
+
   it("listSframeKeys ignores key events from senders with PL < 50", async () => {
     const client = mockClient(
       [
-        mockEvent({ sender: "@mod:hs", keyBytes: [1, 2, 3], id: "a" }),
-        mockEvent({ sender: "@rando:hs", keyBytes: [9, 9, 9], id: "b" }),
+        mockEvent({ sender: "@mod:hs", keyBytes: Array(32).fill(1), id: "a" }),
+        mockEvent({ sender: "@rando:hs", keyBytes: Array(32).fill(9), id: "b" }),
       ],
       { "@mod:hs": 50, "@rando:hs": 0 },
     );
@@ -54,8 +86,8 @@ describe("SFrame key sender authorization (C1)", () => {
   it("listSframeKeys skips decryption-failure events", async () => {
     const client = mockClient(
       [
-        mockEvent({ sender: "@mod:hs", keyBytes: [1, 2, 3], id: "good" }),
-        mockEvent({ sender: "@mod:hs", decryptFail: true, id: "bad" }),
+        mockEvent({ sender: "@mod:hs", keyBytes: Array(32).fill(1), id: "good" }),
+        mockEvent({ sender: "@mod:hs", keyBytes: Array(32).fill(2), decryptFail: true, id: "bad" }),
       ],
       { "@mod:hs": 50 },
     );

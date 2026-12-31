@@ -1,26 +1,24 @@
 /// <reference types="vite/client" />
-import { app, type BrowserWindow, ipcMain, powerMonitor } from "electron";
+import { app, type BrowserWindow, type IpcMainInvokeEvent, ipcMain, powerMonitor } from "electron";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import type { StationBindings, StationRoute } from "../shared/ipc";
+import type { LoungeAction, StationRoute } from "../shared/ipc";
 import { shouldGatePass } from "../renderer/voice/focusGate";
 import { settings } from "./store";
 import { getFocusedApp } from "./windowFocus";
-import {
-  StationKeys,
-  validBindings,
-  type Backend,
-  type Edge,
-} from "./stationKeys";
-import { startWindows } from "./stationWindows";
+import { StationKeys, validBindings } from "./stationKeys";
+import { LoungeShortcuts, validLoungeBindings } from "./loungeShortcuts";
+import { startLoungeWindows, startWindows } from "./stationWindows";
 import portal from "./stationPortal.py?raw";
 
 // Only validated route names reach argv. No shell or renderer-provided code.
-function startPortal(
-  bindings: StationBindings,
-  edge: Edge,
+function startPortal<R extends StationRoute | LoungeAction>(
+  bindings: Partial<Record<R, string>>,
+  edge: (route: R, down: boolean) => void,
   lost: () => void,
-): Backend {
+) {
+  type Labels = Partial<Record<R, string>>;
+  const lounge = Object.values(bindings).includes("Portal");
   const child = spawn(
     "/usr/bin/python3",
     ["-IBu", "-c", portal, ...Object.keys(bindings)],
@@ -32,9 +30,9 @@ function startPortal(
       },
     },
   );
-  let labels: StationBindings | undefined;
+  let labels: Labels | undefined;
   let stop: () => void;
-  const ready = new Promise<StationBindings>((resolve, reject) => {
+  const ready = new Promise<Labels>((resolve, reject) => {
     const lines = createInterface({ input: child.stdout });
     let stopped = false;
     const timeout = setTimeout(() => fail(), 120000);
@@ -57,6 +55,7 @@ function startPortal(
     child.once("exit", fail);
     child.stdin.on("error", fail);
     child.stdout.on("error", fail);
+    lines.on("error", fail);
     lines.once("close", fail);
     lines.on("line", (line) => {
       if (stopped) return;
@@ -66,27 +65,30 @@ function startPortal(
           const entries = Object.entries(event.ready);
           if (
             !entries.length ||
+            (lounge && entries.length !== Object.keys(bindings).length) ||
             entries.some(
               ([k, v]) =>
                 !Object.hasOwn(bindings, k) ||
                 typeof v !== "string" ||
                 !v.trim() ||
+                (lounge && (v !== v.trim() || /\p{Cc}/u.test(v))) ||
                 v.length > 120,
             ) ||
             new Set(Object.values(event.ready)).size !== entries.length
           )
             return fail();
-          labels = event.ready as StationBindings;
+          labels = event.ready as Labels;
           clearTimeout(timeout);
           resolve(labels);
           return;
         }
         if (
+          typeof event.route !== "string" ||
           !Object.hasOwn(labels, event.route) ||
           typeof event.down !== "boolean"
         )
           return fail();
-        edge(event.route as StationRoute, event.down);
+        edge(event.route as R, event.down);
       } catch {
         fail();
       }
@@ -97,9 +99,50 @@ function startPortal(
 
 export function registerStationKeys(window: () => BrowserWindow | null) {
   const keys = new StationKeys();
-  const reset = () => keys.cancel();
-  powerMonitor.on("suspend", reset);
-  powerMonitor.on("lock-screen", reset);
+  let stationActive = false;
+  const lounge = new LoungeShortcuts();
+  const reset = () => {
+    lounge.cancel();
+    keys.cancel();
+  };
+  const allowed = () => {
+    const gate = settings.get("focusedAppPtt");
+    if (!gate?.enabled) return true;
+    const focus = getFocusedApp();
+    return (
+      !focus.isWayland &&
+      !!(focus.processName || focus.title) &&
+      gate.allowlistEntries.length > 0 &&
+      shouldGatePass({ focus, allowlist: gate.allowlistEntries })
+    );
+  };
+  const trusted = (e: IpcMainInvokeEvent) => e.sender === window()?.webContents &&
+    !!e.senderFrame && e.senderFrame === e.sender.mainFrame && !e.sender.isDestroyed();
+  ipcMain.handle("lounge:disarm", (e, request) => {
+    if (trusted(e)) lounge.cancel(e.sender, request?.id);
+  });
+  ipcMain.handle("lounge:arm", (e, request) => {
+    if (
+      stationActive || !trusted(e) || typeof request?.id !== "string" ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(request.id) ||
+      !validLoungeBindings(request.bindings)
+    ) return null;
+    const { id, bindings } = request;
+    // Wayland also covers environments with only WAYLAND_DISPLAY set.
+    const wayland = process.platform === "linux" &&
+      (getFocusedApp().isWayland || !!process.env.WAYLAND_DISPLAY);
+    const loungeAllowed = () => wayland ? !settings.get("focusedAppPtt")?.enabled : allowed();
+    if (bindings.talk && wayland && !loungeAllowed()) return null;
+    const start = process.platform === "linux" ? startPortal<LoungeAction> : startLoungeWindows;
+    return lounge.arm(e.sender, id, bindings, start, loungeAllowed, request.toggle === true);
+  });
+  const suspend = () => {
+    reset();
+    const owner = window()?.webContents;
+    if (owner && !owner.isDestroyed()) owner.send("voice:suspend");
+  };
+  powerMonitor.on("suspend", suspend);
+  powerMonitor.on("lock-screen", suspend);
   app.on("before-quit", reset);
   window()?.on("close", reset);
   ipcMain.handle("station:disarm", (e, id) => keys.cancel(e.sender, id));
@@ -116,22 +159,23 @@ export function registerStationKeys(window: () => BrowserWindow | null) {
     // Never silently turn a configured focus restriction into an everywhere key.
     if (settings.get("focusedAppPtt")?.enabled && getFocusedApp().isWayland)
       return null;
-    const allowed = () => {
-      const gate = settings.get("focusedAppPtt");
-      if (!gate?.enabled) return true;
-      const focus = getFocusedApp();
-      return (
-        !focus.isWayland &&
-        !!(focus.processName || focus.title) &&
-        gate.allowlistEntries.length > 0 &&
-        shouldGatePass({ focus, allowlist: gate.allowlistEntries })
-      );
-    };
-    const start = process.platform === "linux" ? startPortal : startWindows;
+    const start = process.platform === "linux" ? startPortal<StationRoute> : startWindows;
+    // Station retains priority, including while the desktop dialog is pending.
+    lounge.cancel();
     return keys.arm(
       e.sender,
       id,
-      (edge, lost) => start(bindings, edge, lost),
+      (edge, lost) => {
+        const backend = start(bindings, edge, lost);
+        stationActive = true;
+        return {
+          ready: backend.ready,
+          stop() {
+            stationActive = false;
+            backend.stop();
+          },
+        };
+      },
       allowed,
     );
   });

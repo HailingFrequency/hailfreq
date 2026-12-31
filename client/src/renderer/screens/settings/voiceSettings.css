@@ -1,0 +1,72 @@
+.hf-voice-settings {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--hf-text, #eff5fc);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.hf-voice-settings :is(p, small) { display: block; color: var(--hf-sub, #adbdcd); font-size: 13px; }
+.hf-voice-settings [role="alert"] { color: var(--hf-attention, #ffcc80); }
+.hf-voice-settings :is(button, input, select):focus-visible { outline: 2px solid var(--hf-accent, #4fd9ed); outline-offset: 2px; }
+.hf-voice-settings fieldset { min-width: 0; }
+.hf-voice-settings legend { font-weight: 600; margin-bottom: 6px; }
+.hf-voice-settings input { accent-color: var(--hf-accent, #4fd9ed); }
+.vs-modes > div { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); }
+.vs-modes label {
+  display: flex; gap: 8px; align-items: baseline; cursor: pointer;
+  padding: 9px; border: 1px solid var(--hf-line, #364358); border-radius: 6px;
+}
+.vs-modes label:has(:checked) { border-color: var(--hf-accent, #4fd9ed); background: var(--hf-soft, #133745); }
+.vs-modes p { margin-top: 8px; }
+.vs-shortcut { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.vs-shortcut span { margin-right: auto; font-weight: 500; }
+.vs-shortcut small { flex-basis: 100%; }
+.vs-shortcut kbd { color: var(--hf-accent, #4fd9ed); padding: 3px 6px; }
+.vs-shortcut button {
+  background: var(--hf-field, #1c2937); color: inherit; border: 1px solid var(--hf-line, #364358);
+  padding: 6px 10px; border-radius: 5px; font-size: 13px;
+}
+.vs-shortcut button:enabled:hover { border-color: var(--hf-accent, #4fd9ed); }
+.vs-shortcut button:disabled { opacity: .55; }
+
+/* Only the voice panel has an independently scrolling body and a pinned save row. */
+.vs-pane { min-height: 0; flex: 1; }
+.hf-voice-settings.vs-editor { height: 100%; grid-template-rows: minmax(0, 1fr) auto; gap: 0; }
+.vs-editor .vs-scroll { overflow: auto; overscroll-behavior: contain; padding: 16px; scroll-padding-block: 12px; }
+.vs-editor section, .vs-editor .vs-sensitivity { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.vs-editor .vs-scroll > * + * { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--hf-line, #364358); }
+.vs-editor h3 { color: var(--hf-accent, #4fd9ed); font-size: 15px; font-weight: 650; }
+.vs-editor label { cursor: pointer; }
+.vs-editor select {
+  display: block; width: 100%; margin-top: 5px; padding: 7px 10px;
+  color: inherit; background: var(--hf-field, #1c2937); border: 1px solid var(--hf-line, #364358); border-radius: 5px;
+}
+.vs-editor input[type="checkbox"] { vertical-align: -2px; margin-right: 5px; width: 16px; height: 16px; }
+.vs-editor input[type="range"], .vs-editor meter { display: block; width: 100%; height: 22px; }
+.vs-editor meter::-webkit-meter-optimum-value { background: var(--hf-good, #64dfbc); }
+.vs-editor .vs-shortcut span::first-letter { text-transform: uppercase; }
+.vs-editor footer {
+  border-top: 1px solid var(--hf-line, #364358); padding: 10px 16px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+}
+.vs-editor footer > p { flex: 1 1 108px; }
+.vs-editor footer > p:empty { display: none; }
+.vs-editor .vs-button {
+  justify-self: start; border-radius: 6px; padding: 8px 14px; font-weight: 600;
+  background: var(--hf-field, #1c2937); color: var(--hf-text, #eff5fc); border: 1px solid var(--hf-line, #364358);
+}
+.vs-editor .vs-save { background: var(--hf-accent, #4fd9ed); color: var(--hf-ink, #092331); border-color: transparent; }
+.vs-editor .vs-button:enabled:hover { filter: brightness(1.12); }
+.vs-editor .vs-button:disabled { opacity: .55; cursor: not-allowed; }
+.hf-preferences > div:has(.vs-pane) { height: clamp(360px, calc(100vh - 175px), 680px); }
+@media (max-width: 640px) {
+  .vs-editor .vs-scroll { padding: 12px; }
+  .vs-editor footer { padding: 8px 12px; gap: 5px; }
+  .vs-editor .vs-save { flex: 1 1 100%; }
+  .vs-editor .vs-shortcut span { flex: 1 1 45%; }
+  .vs-editor .vs-shortcut { justify-content: flex-end; }
+  .vs-editor .vs-shortcut kbd { text-align: right; flex: 1 1 45%; }
+  .vs-editor .vs-shortcut button { flex: 1; }
+}

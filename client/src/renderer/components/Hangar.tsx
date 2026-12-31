@@ -12,6 +12,7 @@ import {
   type Position,
   type ShipOffer,
 } from "../matrix/hangar";
+import { HangarImport } from "./HangarImport";
 import "./hangar.css";
 
 function Hull() {
@@ -354,6 +355,8 @@ export function Hangar({
     }
   });
   const [edit, select] = useState<number>();
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState(0);
   const [error, warn] = useState("");
   const [configs, choose] = useState<Record<number, number>>({});
   const [pending, preview] = useState<{ offer: ShipOffer; revision: string }>();
@@ -376,13 +379,19 @@ export function Hangar({
   }, []);
   useLayoutEffect(() => {
     dialog.current?.scrollTo(0, 0);
-  }, [edit, review]);
+  }, [edit, review, importing]);
   function write(next: HangarShip[]) {
     if (!ships) return;
     try {
       setShips(saveHangar(owner, ships, next));
       select(undefined);
-      choose({});
+      if (importing) {
+        setImported(next.length - ships.length);
+        setImporting(false);
+      } else {
+        choose({});
+        setImported(0);
+      }
       warn("");
     } catch (e) {
       warn(
@@ -430,11 +439,13 @@ export function Hangar({
               ? "Sending ship offer"
               : review
                 ? "Review ship offer"
-                : edit === undefined
-                  ? "My hangar"
-                  : ships?.[edit]
-                    ? "Edit ship"
-                    : "Add ship"}
+                : importing
+                  ? "Import from HangarXPLOR"
+                  : edit === undefined
+                    ? "My hangar"
+                    : ships?.[edit]
+                      ? "Edit ship"
+                      : "Add ship"}
           </h2>
         </div>
         <button disabled={busy} onClick={close} aria-label="Close hangar">
@@ -494,6 +505,15 @@ export function Hangar({
             </button>
           </div>
         </>
+      ) : importing ? (
+        <HangarImport
+          ships={ships}
+          save={write}
+          cancel={() => {
+            setImporting(false);
+            warn("");
+          }}
+        />
       ) : edit !== undefined ? (
         <Editor
           initial={ships[edit]}
@@ -516,6 +536,15 @@ export function Hangar({
               available
             </h3>
             <button
+              onClick={() => {
+                warn("");
+                setImported(0);
+                setImporting(true);
+              }}
+            >
+              Import from HangarXPLOR
+            </button>
+            <button
               className="hg-primary"
               disabled={ships.length >= 200}
               onClick={() => select(ships.length)}
@@ -529,6 +558,13 @@ export function Hangar({
               ? "Review one ship before sharing it with this operation."
               : "To offer a ship, choose Going in Roll call."}
           </p>
+          {imported > 0 && (
+            <p role="status">
+              Imported {imported} {imported === 1 ? "ship" : "ships"} on this
+              device. Use Edit to change call signs and crew. Nothing was
+              shared.
+            </p>
+          )}
           {!ships.length && (
             <div className="hg-empty">
               <Hull />

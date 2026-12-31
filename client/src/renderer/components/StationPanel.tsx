@@ -287,7 +287,7 @@ export function StationPanel({
       }
       if (epoch.current === attempt)
         leave(
-          action === "mic" && suppressFans
+          action === "mic" && (suppressFans || session?.enhanced)
             ? "Microphone or fan filter unavailable · rejoin and try without extra suppression."
             : action === "check"
               ? "No station. Check membership, active roster and auth service."
@@ -499,8 +499,8 @@ export function StationPanel({
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={suppressFans}
-                  disabled={busy || !!session.mic}
+                  checked={session.enhanced || suppressFans}
+                  disabled={session.enhanced || busy || !!session.mic}
                   onChange={(event) => {
                     const enabled = event.target.checked;
                     setSuppressFans(enabled);
@@ -517,9 +517,11 @@ export function StationPanel({
                 Extra fan suppression
               </label>
               <p className="text-xs text-slate-400">
-                {session.mic
-                  ? "Leave and rejoin to change microphone filtering."
-                  : "Reduces steady noise locally while you talk. May soften quiet speech."}
+                {session.enhanced
+                  ? "Included with Enhanced in Audio devices. Leave and rejoin to apply changes."
+                  : session.mic
+                    ? "Leave and rejoin to change microphone filtering."
+                    : "Reduces steady noise locally while you talk. May soften quiet speech."}
               </p>
             </div>
           )}

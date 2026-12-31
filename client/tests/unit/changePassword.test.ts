@@ -4,10 +4,10 @@ import { changePassword } from "@/renderer/matrix/client";
 describe("changePassword", () => {
   it("calls setPassword with the m.login.password auth dict, new password, logoutDevices=false", async () => {
     const setPassword = vi.fn().mockResolvedValue({});
-    const client = { getUserId: () => "@alice:rpk.chat", setPassword } as unknown as import("matrix-js-sdk").MatrixClient;
+    const client = { getUserId: () => "@alice:example.test", setPassword } as unknown as import("matrix-js-sdk").MatrixClient;
     await changePassword(client, "oldpw", "newpw");
     expect(setPassword).toHaveBeenCalledWith(
-      { type: "m.login.password", identifier: { type: "m.id.user", user: "@alice:rpk.chat" }, password: "oldpw" },
+      { type: "m.login.password", identifier: { type: "m.id.user", user: "@alice:example.test" }, password: "oldpw" },
       "newpw",
       false,
     );

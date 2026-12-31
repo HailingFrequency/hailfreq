@@ -1,0 +1,68 @@
+.hf-setup label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+.hf-setup .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 5px;
+  font-weight: 400;
+}
+.hf-setup :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--hf-line);
+  background: var(--hf-field);
+  color: var(--hf-text);
+  padding: 9px 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 400;
+}
+.hf-setup section {
+  border: 1px solid var(--hf-line);
+  padding: 14px;
+  border-radius: 12px;
+}
+.hf-setup h3 {
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.hf-setup footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.hf-setup footer button,
+.hf-studio-link {
+  border-radius: 8px;
+  padding: 9px 14px;
+  background: var(--hf-field);
+  color: var(--hf-text);
+  font-weight: 600;
+}
+.hf-setup footer button.primary {
+  background: var(--hf-accent);
+  color: var(--hf-ink);
+}
+.hf-setup footer button:disabled {
+  opacity: 0.5;
+}
+.hf-welcome-note {
+  margin: 6px 10px 10px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--hf-accent);
+  background: var(--hf-soft);
+  color: var(--hf-text);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.hf-welcome-note button {
+  display: block;
+  color: var(--hf-accent);
+  margin-top: 5px;
+  font-weight: 600;
+}

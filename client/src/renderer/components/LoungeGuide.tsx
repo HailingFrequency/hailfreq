@@ -1,3 +1,4 @@
+import { isDirectRoom } from "../matrix/directMessages";
 import { useState } from "react";
 import type { MatrixClient } from "matrix-js-sdk";
 import type { HierarchyNode } from "../matrix/hierarchyTypes";
@@ -10,17 +11,19 @@ interface GuideProps {
   client: MatrixClient;
   nodes: HierarchyNode[];
   selected?: string;
+  memberChannels?: {count: number; browse: () => void};
   close?: () => void;
   invite: (net: HierarchyNode) => void;
   setup: (starter: boolean) => void;
   add: (net: HierarchyNode, kind: ChannelKind) => void;
   openText: (net: string, id: string) => void;
-  operations: () => void;
+  operations?: () => void;
 }
 export function LoungeGuide({
   client,
   nodes,
   selected,
+  memberChannels,
   close,
   setup,
   invite,
@@ -37,10 +40,24 @@ export function LoungeGuide({
   const manager = !!net && canAddChannel(client, net.id);
   const invited = client
     .getRooms()
-    .some((r) => r.getMyMembership() === "invite");
+    .some((r) => r.getMyMembership() === "invite" && !isDirectRoom(client, r));
   const body = (
     <div className="lg-stack">
-      {!net ? (
+      {!net && memberChannels ? (
+        <section className="lg-starter">
+          <div className="lg-kicker">YOUR COMMUNITY</div>
+          <h3>{memberChannels.count ? "Choose a channel" : "No channels listed for your roles yet"}</h3>
+          {memberChannels.count ? (
+            <p>Look in the channel list. Join both adds the category and just the room you choose. Joining a voice room does not start a call or activate your microphone.</p>
+          ) : (
+            <p>Ask the owner to check your server roles and whether the rooms are listed. Private invitations are separate.</p>
+          )}
+          {invited && <p>Review your pending invitations in the sidebar.</p>}
+          <div className="lg-actions">
+            <Button onClick={memberChannels.browse}>Find a channel</Button>
+          </div>
+        </section>
+      ) : !net ? (
         <>
           <p>
             A <strong>net</strong> is a group of text and voice channels. If
@@ -110,7 +127,7 @@ export function LoungeGuide({
           </div>
           {manager && (
             <p>
-              Joined but missing encrypted voice? Disconnect from voice, open
+              For an imported call, the owner can use Server settings → Channels → Voice setup, even alone. For new members, disconnect from voice, open
               Invite to net, and select the same account and rooms. Existing
               invites and memberships are skipped. After all are joined, choose
               Finish voice setup.
@@ -122,7 +139,9 @@ export function LoungeGuide({
         <li>
           <strong>Text chat</strong>
           <p>
-            {!net
+            {!net && memberChannels
+              ? "Choose a listed text channel or accept a room invitation to start chatting."
+              : !net
               ? "Set up a net, then choose + Channel beside its name. Select Text, name it and choose Create text channel."
               : manager
                 ? "Choose + Channel beside your net, select Text and give it a name. Open a # channel and press Enter to send."
@@ -137,7 +156,7 @@ export function LoungeGuide({
         <li>
           <strong>Voice channels</strong>
           <p>
-            {!net || manager
+            {(!net && !memberChannels) || manager
               ? "Choose + Channel → Voice, name the room and choose Create voice channel. "
               : ""}
             Beside {voice ? <bdi>{voice.name}</bdi> : "a voice room"}, choose Talk, then Unmute. Hold to talk and release to stop. Listen adds a room without changing where you talk. Leave disconnects all Lounge audio.
@@ -149,10 +168,10 @@ export function LoungeGuide({
           )}
         </li>
       </ol>
-      <div className="lg-foot">
+      {operations && <div className="lg-foot">
         Planning a fleet event?{" "}
         <button onClick={operations}>Open Operations →</button>
-      </div>
+      </div>}
       {close && (
         <div>
           <Button variant="ghost" onClick={close}>

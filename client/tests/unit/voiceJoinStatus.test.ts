@@ -7,7 +7,7 @@ import { fetchLiveKitToken } from "@/renderer/voice/auth";
 // real network or audio. At neither failure may the UI publish a route.
 afterEach(() => vi.unstubAllGlobals());
 const sensitive = "private-data-not-for-display";
-async function attempt(status: number, mode: "listen" | "talk") {
+async function attempt(status: number, mode: "listen" | "talk", membership: string | null = "join") {
   vi.stubGlobal(
     "fetch",
     vi.fn(
@@ -29,7 +29,16 @@ async function attempt(status: number, mode: "listen" | "talk") {
       joining: 0,
       ensureAudio: () => {},
       authBaseUrl: "https://voice.invalid",
-      client: { getAccessToken: () => sensitive, getRoom: () => null },
+      client: {
+        getAccessToken: () => sensitive,
+        getRoom: () => membership === null ? null : {
+          roomId: sensitive,
+          getMyMembership: () => membership,
+          getLiveTimeline: () => ({ getEvents: () => [] }),
+          currentState: { getStateEvents: (type: string) => type === "m.room.encryption"
+            ? { getContent: () => ({ algorithm: "m.megolm.v1.aes-sha2" }) } : null },
+        },
+      },
     },
   );
   const seen: LoungeState[] = [];
@@ -46,6 +55,16 @@ async function attempt(status: number, mode: "listen" | "talk") {
   expect(last.error).not.toContain(sensitive);
   return last.error;
 }
+it.each([null, "leave", "invite", "knock", "ban"])("does not request a token for a net with membership %s", async membership => {
+  const notice = await attempt(200, "talk", membership);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(notice).toMatch(/net/i);
+  if (membership === "invite") expect(notice).toMatch(/accept.*Invitations/i);
+  else {
+    expect(notice).not.toMatch(/accept|pending/i);
+    expect(notice).toMatch(/join|access/i);
+  }
+});
 it.each(["talk", "listen"] as const)(
   "distinguishes a missing voice key from denied %s access",
   async (mode) => {

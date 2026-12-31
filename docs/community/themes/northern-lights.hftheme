@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "Northern Lights",
+  "colors": {
+    "frame": "#0B1220",
+    "bg": "#101929",
+    "panel": "#172238",
+    "field": "#22314A",
+    "line": "#526780",
+    "text": "#F6FBFF",
+    "sub": "#C5D7EE",
+    "accent": "#71E8DB",
+    "soft": "#133D45",
+    "ink": "#082522"
+  },
+  "font": "sans",
+  "radius": 8
+}

@@ -14,8 +14,10 @@ interface Props {
   netName: string;
   operation: Operation | null;
   open: (id: string) => void;
+  showEvents?: boolean;
   calendar: () => void;
   members: () => void;
+  message?: (peer: string) => void;
 }
 
 export function CommunityChat(props: Props) {
@@ -58,7 +60,7 @@ function Icon({ name }: { name: keyof typeof paths }) {
   );
 }
 
-function Message({ message }: { message: ChatMessage }) {
+function Message({ message, open }: { message: ChatMessage; open?: (peer: string) => void }) {
   const { senderId, senderName, body, timestamp } = message;
   const date = new Date(timestamp);
   return (
@@ -72,6 +74,9 @@ function Message({ message }: { message: ChatMessage }) {
         <details>
           <summary><span aria-hidden="true">··· </span>More</summary>
           <bdi>{senderId}</bdi>
+          {open && !message.isOwn && (
+            <button className="hf-small" aria-label={`Message ${senderId}`} onClick={() => open(senderId)}>Message</button>
+          )}
         </details>
       </div>
       <p dir="auto">{body}</p>
@@ -109,7 +114,7 @@ function SignupCard({ operation, open }: { operation: Operation; open: Props["op
 }
 
 function Conversation({
-  client, channel, messages, operation, open, calendar, members, netName, me,
+  client, channel, messages, operation, open, calendar, showEvents = true, members, netName, me, message: openDM,
 }: Props & { messages: ChatMessage[]; me: string }) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -139,9 +144,9 @@ function Conversation({
     <section className="cc-chat">
       <header className="cc-head">
         <h2 title={netName}><span aria-hidden="true">#</span> <bdi>{channel.name}</bdi></h2>
-        <button type="button" className="cc-event" onClick={active ? () => open(operation.id) : calendar}>
+        {showEvents && <button type="button" className="cc-event" onClick={active ? () => open(operation.id) : calendar}>
           <OpsIcon name="calendar" />{active ? "Fleet signup" : "Calendar"}
-        </button>
+        </button>}
         <button type="button" aria-label="Members" title="Members" onClick={members}>
           <OpsIcon name="org" />
         </button>
@@ -182,9 +187,9 @@ function Conversation({
             <p>{channel.topic || "Say hello or share a meeting point with the crew."}</p>
           </div>
         )}
-        {visible.slice(0, split).map((message) => <Message key={message.eventId} message={message} />)}
+        {visible.slice(0, split).map((message) => <Message key={message.eventId} message={message} open={openDM} />)}
         {active && !filtered && <SignupCard operation={operation} open={open} />}
-        {visible.slice(split).map((message) => <Message key={message.eventId} message={message} />)}
+        {visible.slice(split).map((message) => <Message key={message.eventId} message={message} open={openDM} />)}
       </div>
       <Composer client={client} channel={channel} me={me} />
     </section>

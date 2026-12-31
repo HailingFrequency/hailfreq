@@ -1,57 +1,55 @@
 name: Feature request
-description: Suggest a new feature or an enhancement to an existing one.
+description: Suggest a change to Hailfreq in a public issue.
 title: "[feature] "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. Before submitting, please skim the design spec at
-        `docs/superpowers/specs/2026-05-26-hailfreq-design.md`, particularly §10 (Out of Scope)
-        — some areas are intentionally not in scope and proposals for them are unlikely to land.
+        **This issue is public.** If you suspect a vulnerability, [report it privately](https://github.com/HailingFrequency/hailfreq/blob/master/SECURITY.md) instead.
+
+        Use made-up examples. Keep personal details, contact information, account IDs and private server
+        details out of the title, request and replies. Don't post invitations, raw logs, screenshots,
+        configuration files, passwords, tokens or recovery keys.
+
+        For background, see [what the original design left out](https://github.com/HailingFrequency/hailfreq/blob/master/docs/superpowers/specs/2026-05-26-hailfreq-design.md#10-out-of-scope-intentional).
 
   - type: textarea
     id: problem
     attributes:
       label: What problem are you trying to solve?
-      description: Describe the user pain. Not the proposed solution — the underlying problem.
-      placeholder: |
-        When I'm switching between Hailfreq and the SC client, I can't tell at a glance which net is
-        currently transmitting because the tray icon doesn't change.
+      description: What were you trying to do? What got in the way?
+      placeholder: When I'm in a game and hear a call, I have to switch windows to see which net it came from.
     validations:
       required: true
 
   - type: textarea
     id: solution
     attributes:
-      label: Your proposed solution
-      description: How would you solve it? Sketch the UX or the API.
-      placeholder: |
-        Tray icon flashes (or changes color) when any monitored net is currently transmitting audio
-        to the local user (i.e., a peer is speaking). Click reveals which net it was.
-    validations:
-      required: true
+      label: What would you change?
+      description: If you have an idea, describe how it would work.
+      placeholder: Show the name of the active net when I hover over the tray icon.
 
   - type: textarea
     id: alternatives
     attributes:
       label: Alternatives you considered
-      placeholder: A persistent overlay window; a per-net OS notification on first transmission.
+      placeholder: A notification for each call might work, but it could get distracting on a busy net.
 
   - type: dropdown
     id: scope
     attributes:
-      label: How much of the user base would benefit?
+      label: Who else might find this useful?
       options:
-        - Just my use case
-        - A handful of users
-        - Most users
-        - Everyone
-    validations:
-      required: true
+        - People using one net
+        - People listening to several nets
+        - Group organizers
+        - Server operators
+        - Other
+      multiple: true
 
   - type: textarea
     id: extra
     attributes:
       label: Other context
-      description: Mockups, links, references.
+      description: You can link to related public issues or documentation.

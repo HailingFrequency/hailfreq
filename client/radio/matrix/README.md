@@ -1,16 +1,84 @@
-# Operations → Ship radio (development branch)
+# Lounge, Operations and ship radio
 
-This is the first desktop integration, separate from `./ship-radio`. It needs the client **and** `server/livekit-auth` built from this branch. The normal Matrix login supplies identity. The auth service needs access to Synapse and must be available at `/lk-auth/station` on the homeserver origin. The public LiveKit URL must work from every client. Use HTTPS/WSS outside the isolated lab. Do not use confidential speech.
+This guide follows the **v0.4.0-alpha.3 candidate**. If you downloaded v0.3.0 and see **Monitor**, use the [desktop radio check](../../../docs/GETTING_STARTED.md). If you're running `./ship-radio`, see the [standalone test bench](../README.md).
+
+- [Join a Lounge call](#first-login-in-the-lounge) or [set up a community](#community-setup).
+- [Schedule an operation](#schedule-an-operation), [offer a ship](#personal-hangar-and-ship-offers) or [try a small operation](#try-a-small-operation).
+- [Set radio shortcuts](#push-to-talk-while-playing), [adjust your mix](#radio-mix) or [run the Linux checks](#reproduce-on-linux).
+
+For ship radio, build the client and [authorization service](../../../server/livekit-auth/README.md) from the same revision. The service uses your Matrix sign-in and needs access to Synapse. Serve it at `/lk-auth/station` on the homeserver origin. The public LiveKit URL must work from every client. Use HTTPS/WSS outside the isolated lab. Read the [trust boundaries](#trust-boundaries) before testing. Don't use confidential speech.
 
 ## First login in the Lounge
 
-One organizer chooses **Set up General → Create both channels** before inviting the group. This reserves the server alias `#hailfreq-general` on first creation, not by server-admin status. Do not rely on a name or alias as proof of ownership. No rooms or memberships are created by logging in. The organizer starts in **#general**. Choose **Channel guide** for the walkthrough or **+ Channel** next to a managed net to add a text chat or a separate voice call. Use the same updated build on both ends; older clients do not understand independent voice rooms.
+The steps below use the default **Hold to talk** mode. See [Voice & Audio](../../../docs/ALPHA.md#set-up-voice) for shortcuts, other input modes, room overrides and local mic testing.
+
+**Joining an existing group?** Ask the organizer for a community invitation. When requesting a new account, check the lowercase login ID and the display name before submitting. After signing in, open **Browse channels** to join eligible listings. A community link does not need to name each channel. In **Lounge → Invitations**, check the sender and room IDs. Accept each room you want to join. Signing in doesn't create rooms or grant membership. An invitation to a net includes its main call, but accepting doesn't start audio.
+
+1. Choose **Talk** beside the room you want to speak in. Clicking the room name only folds the participant list.
+2. New Talk selections start muted. Choose **Unmute**, then **Hold to talk**. Release to stop transmitting.
+3. Choose **Listen** on another room to hear it without changing where you speak. **Stop** removes that monitor. **Leave** disconnects all Lounge rooms.
+
+Only connected calls supply live participant names. A membership list doesn't tell you who's listening. Leave Lounge audio before joining a crew or orders circuit. Lounge membership doesn't grant a seat or access to orders.
+
+You can switch text rooms without changing your call. Search covers messages already loaded. The event card shows a joined operation to you; it isn't a post to the room. **Fleet signup** opens the desk without sending an RSVP. You can also reach the calendar, organizations and personal hangar from the Lounge. **Theme** is local to your account and server. Dark is the default. You can switch to Carbon red or create a [custom theme](../../../docs/community/themes/README.md).
+
+## Community setup
+
+For a new group, one organizer selects **Set up General → Create both channels**. The first creation reserves `#hailfreq-general` regardless of server admin status. A familiar name or alias isn't proof of ownership. The organizer starts in `#general` and can use **Channel guide** or **+ Channel** beside a managed net to add text rooms or separate voice calls. Use matching builds for independent calls.
+
+Community invite links, registration review, roles and managed channel layouts require a [matching development server](../../../server/bridge/README.md). A community invitation, a room invitation and an operation assignment do different things. Check access with a separate test member before inviting the group. A Discord server template describes a layout; a regular Discord invite won't import it. Preview the supported channels and permission mappings before creating rooms. Accounts and messages stay behind.
+
+For membership levels and role requirements, see [Set up a community](../../../docs/community/README.md).
+
+**Creating a voice channel:** The owner’s Create form and fresh imports prepare encrypted voice automatically after the layout is saved. A newly created independent channel can finish while you are in a different call. No call starts and no microphone is activated. On Create, look for **Encrypted voice ready.** If sync takes longer and no key was sent, use **Finish encrypted setup** while disconnected. Do not recreate the channel. For an existing room, an uncertain write or a manual replacement use **Voice setup** to check the room first, with everyone disconnected before repair. Adopting or merging existing rooms does not refresh their keys.
+
+**Someone new joins:** Keep the owner’s updated client in the Lounge, outside a call and out of setup dialogs. A live invitation acceptance can trigger fresh encrypted setup for that managed call. The owner’s device first checks the current layout, membership, joined-only history, encrypted room and every recipient’s access. It does not act on old joins or start a microphone. If the owner was offline, use the manual steps below. Manual setup also requires verified access. In managed rooms, resolve blocked listeners or incompatible history settings first; retrying cannot override them.
+
+On a native server without the registration module, connect to an existing encrypted Lounge call and disconnect before using manual setup. The client checks the relay’s room naming for five minutes after a successful connection. An unreachable registration endpoint alone never enables this route. In shared-history rooms, wait until no invitations are outstanding.
 
 In **Channel guide → Invite to net**, check the local account and the exact rooms. Net membership includes the main voice call. The other player checks the sender and room IDs and accepts each invitation in **Lounge → Invitations**. Once joined, the organizer selects **Finish voice setup** while disconnected. This refreshes voice access, not the room roster. To return to the step, reopen the same invitation with the same selected rooms. Existing memberships and pending invites are skipped. If someone else runs the group, ask for an invitation rather than creating another net.
 
-In the community sidebar, select a text room to chat. Search filters the loaded messages, not all server history. The event card is a private view of a joined operation, not a message posted to everyone. **Fleet signup** opens its desk without sending an RSVP. The calendar, organizations and personal hangar are accessible from the Lounge. **Theme** changes the local appearance per account and configured server. Dark is the default. RPK! uses its red palette and typography without requiring any external assets. The owner's local build can include additional guild artwork from the ignored `client/radio/rpk` art files; do not publish those assets.
+**Checking your transmission:** Above **Hold to talk**, the level bar reads the current microphone only during PTT. Hover or keyboard-focus the bar for destination, mic signal, outgoing audio and encryption. Grey is idle or muted; yellow means starting. Green **Transmitting** requires both recent mic signal and advancing encrypted outgoing audio packets. Amber **No mic signal** means packets are going out but the mic is below the detection threshold. Check your device or hardware mute. **TX unverified** means a measurement is unavailable, not necessarily that the call failed. Red **TX failed** means publishing failed or the stream is not healthy. Release and check the connection and microphone. Animated bars by a name indicate speaking activity, not recorded sound. These checks cannot tell whether a listener heard you; background noise can also register as a signal.
 
-In voice, a room name only folds the participant list. Choose **Talk** to select a primary room, **Unmute**, then **Hold to talk**. Release to stop transmitting. **Listen** adds a monitor without changing your talk destination. **Stop** removes that monitor; **Leave** disconnects all Lounge rooms. Selecting another talk room starts muted. Only connected calls supply live participant names. No room membership list proves who is listening. Creating rooms or accepting invitations does not join a call. Lounge voice is independent of the current text chat. Leave Lounge audio before joining crew or orders radio. These channels do not grant operation seats or orders access.
+## Arrange the Lounge
+
+Drag the channel divider or focus it and use the arrow keys. Double-click to reset. The top-right details button frees the entire column for chat. Fold Operations or Room members independently; the chat header’s Members button still opens the full list. Narrow windows automatically make room for chat without saving over desktop choices. The width and folds are local to this account and server.
+
+The bottom-left account and gear buttons open personal settings. Audio devices starts the microphone meter only when selected here. The headphones open the voice guide when disconnected and show current talk/listen rooms when connected. In a talk room the microphone button mutes or unmutes. Check the displayed destination before holding to talk; the hang-up button leaves all Lounge rooms.
+
+## Server settings
+
+Click the server name above the Lounge channel list. On narrow screens, open **Rooms** first. This hub shows what the signed-in account can do, not every action available on the server. On a new community a server administrator chooses **Choose a community owner**, reviews the full Matrix ID and explicitly confirms. After setup the owner can go to **Import from Discord** for a server template, **Layout backup & restore** for native layout JSON, or **Permissions** for channel access. A layout backup is not a backup of chat history, credentials or encryption keys. Registration review and invitations are separate from ownership; net administrators must leave voice to use the Admin board or Bridges.
+
+### Channel order, removal and visibility
+
+Open **Server settings → Channel settings → Channels** as community owner. Drag a category above General or use its up/down arrows. Select a category or channel and choose **Move to top** to skip repeated moves. Channels move within their category; parent changes would also change access and are not performed. Choose **Preview changes → Save changes**. Use **Create** to add or manage rooms. The Permissions tab retains its original order controls.
+
+On an updated server, select a category. **Archive** removes a managed text or independent voice channel from the Lounge and revokes access for other members. It does not purge history or undo downloaded messages. **Restore** retains the rules, starts invite-only and does not rejoin anyone. Save ordering and access as separate reviewed changes. The category's native main voice call is not an independent channel.
+
+For permission-based access, first check **Permissions** (especially @everyone, independent rooms and View). Under **Channels**, check the desired listings or **List all in category** and review the exact room list. Publishing a child also publishes its category. Changes to View determine eligibility for listed rooms; unlisted and newly imported channels stay invite-only. Unlisting is not revocation: deny View to remove existing access. Layout exports omit archived rooms and listing settings.
+
+Community members can use **Browse channels** to see eligible rooms and choose **Join** or **Join both** (category and selected room). No separate manager invitation is needed for listed rooms. Room membership does not connect voice, activate a microphone or deliver voice keys. Do not invite someone again just to deliver keys. Server login alone is not proof of directory membership; owners can review members under **Server settings → Role assignments**.
+
+Restore archived rooms before transferring ownership: the recipient must join all managed rooms. Restoration remains blocked until outstanding memberships and invitations have been removed. Unlisting withdraws pending self-service invitations, not existing joins or separate manual invitations.
+
+### Import speed
+
+The client reads the Discord template once. **Paced server import** means the matching server can create and link private rooms under the community owner's identity. The client sends only the room name, kind, parent ID and reviewed revision for each step. Keep this window open. The final save applies the reviewed permissions. **Standard Matrix import** means the server lacks this feature: a room may take about a minute after the initial burst. Pasting JSON or opening another importer won't make it faster. Do not restart a progressing import. On interruption wait for sync and check room IDs before reviewing again, especially if the last request was not confirmed.
+
+### Existing names in Discord templates or layout backups
+
+On the review screen, choose **Merge missing rooms** to keep matching categories, channels and custom roles. Review the counts, room IDs and permissions. A channel matches only within its category and with the same type. Matching custom roles retain their members and authority and are used for template rules in new rooms. New rooms inside an existing category have independent template permissions; review them before inviting people. The importer does not overwrite existing permissions or history.
+
+If you created General with **Set up General**, it may not be managed yet. To add channels there, check **Manage the listed existing nets** only after verifying the listed nets and rooms. This separate first step applies default channel rules and can restrict invitations or moderation. The main voice call stays on the net. Check **I reviewed the layout and warnings** and choose **Add missing rooms**. A repeat with no additions is disabled. **Import separate copies** creates new rooms and numbers conflicting categories and roles instead of merging. If the target is ambiguous or inaccessible, verify your rooms or use separate copies, never delete a room to unblock import. If interrupted, check completed changes before retrying. For a failed merge, use **Refresh for a new review**. Verify each listed channel ID before approving recovery with template rules. Only matching, owner-created, linked private channels with no other members or invitations are eligible. Do not invite people until permissions are confirmed.
+
+## Private messages
+
+In the Lounge, choose **Messages → New conversation**. Search people you share rooms with, or enter a local username or full Matrix ID. Check the exact account before choosing **Send message request**. Clicking a member in the room sidebar, opening a sender’s **More** menu or selecting a name in **Server members → Message** starts the same flow. You can also right-click a directory entry. A name alone does not verify identity.
+
+The recipient opens **Messages → Message requests**, checks the account and room ID, and chooses **Accept request** or **Decline**. Neither opening a profile nor seeing a request joins a room. Wait for both accounts to join before sending. The private composer supports text, not attachments. Enter sends; Shift+Enter adds a line. The thread is separate from the selected channel and voice route. Use **Recent**, **Unread** or **Load earlier messages** to review available history. Decryption depends on having the appropriate Matrix device keys. Do not use these alpha builds for sensitive material.
+
+**Mute** silences notifications. **Block** hides messages and requests from this account in the private inbox. Check **Blocked** to undo it. This is not a server ban, removal from a shared channel or deletion of either party’s history. Message text is encrypted, but room membership and delivery metadata are not secret from the homeserver. Keep drafts in the window until sent; they are not saved to disk by the inbox.
 
 ## Operations desk
 
@@ -31,6 +99,8 @@ Filter roll call by part of a player name, full account ID, ship, assignment or 
 These are self-reports, not live voice status. Changing an RSVP does not release the seat or revoke access. Manage seats and private circuit membership separately. Roll call and Radio desk share a connection; use the footer to mute or leave. Joining is available only on Radio desk after checking the assignment.
 
 ## Personal hangar and ship offers
+
+In **My hangar → Import from HangarXPLOR**, follow the walkthrough to download `shiplist.json` (recommended) or `shiplist.csv` in RSI My Hangar with the HangarXPLOR extension. Files stay on the device. Check quantities, skipped rows and variants. CSV ship nicknames can hide the model. Choose the extra copies to add; matching counts existing models without changing call signs, crew or availability. The import is limited to 2 MiB, 5,000 input rows and 200 saved ships. This is not a live sync. Keep exports private.
 
 **Operations → My hangar** is local to the signed-in Matrix ID on this device. Save a model, a unique call sign, and up to twelve named crew configurations. Pilot is included; each configuration can add up to 31 required or optional positions. Use suggestions, edit them or select Pilot only. Changing availability, editing a configuration or deleting the ship does not update a previously shared offer. The library uses local storage, not encrypted storage. Sign-out requests removal; it does not erase published Matrix history.
 
@@ -118,7 +188,7 @@ This device stores the mix per Matrix user in local browser storage, including I
 
 ## Fan noise
 
-Ship radio already requests browser noise suppression with automatic gain off. If fans are still audible, select **Extra fan suppression** after **Join muted** and before **Use microphone**. This adds a local RNNoise filter on outgoing crew and orders speech during push-to-talk. A gentle volume reduction between words softens residual noise without cutting the signal to silence. It does not affect incoming audio, other apps or ordinary voice nets. The filter is off by default and the choice is saved in this profile. Selecting it does not open the microphone.
+The shared input defaults request browser noise suppression with automatic gain off. Enhanced in Voice & Audio applies the local filter to the next ship radio session as well as the Lounge. If fans are still audible, select **Extra fan suppression** after **Join muted** and before **Use microphone**. This adds a local RNNoise filter on outgoing crew and orders speech during push-to-talk. A gentle volume reduction between words softens residual noise without cutting the signal to silence. The station checkbox alone does not affect incoming audio, other apps or ordinary voice nets. The filter is off by default and the choice is saved in this profile. Selecting it does not open the microphone.
 
 Leave and rejoin to change the filter. Compare with it off if quiet words sound softer or the extra processing adds noticeable delay. A new filter starts with each press so previously buffered audio cannot follow you to another circuit. If setup fails, rejoin and turn the option off to use the standard microphone path.
 
@@ -132,6 +202,8 @@ Run **one** [station authorization service](../../../server/livekit-auth/README.
 
 ## Restarting the desktop app
 
+Closing the window hides it to the tray. Launching the same profile again restores that window without signing in again. Use tray → Quit for a full exit, including before switching builds. If a saved device is busy, allow the other copy to finish closing and choose **Retry saved device**. Do not delete the profile or sign out to release a lock.
+
 After reopening, **Check assignment** waits for the active operation and for each local circuit to include the latest event reported by the homeserver. If the check times out, leave the microphone off and check again once sync catches up. Before automatic issuance, a lead with no matching key checks the latest event again and rescans the timeline. A temporarily empty local room is not evidence that the crew needs a replacement key.
 
 - Complete Matrix encryption setup before quitting. Each homeserver, account and device has its own encrypted Matrix Rust SDK store in the desktop profile. The random store key and expected device fingerprint travel with the saved login inside Electron safeStorage, not app settings. Linux needs an unlocked keyring; the packaged app refuses basic_text and unknown backends. The development-only plaintext test switch is for disposable accounts only.
@@ -139,6 +211,8 @@ After reopening, **Check assignment** waits for the active operation and for eac
 - Quitting is not signing out. Explicit sign-out attempts Matrix logout and clears the local SDK store and saved login. Keep the separate Matrix recovery key safe. Do not copy a live profile between computers or assume local persistence replaces account backup. No radio auto-join or microphone activation on startup.
 
 ## Reproduce on Linux
+
+For the role-based Lounge, run `newcomer.py` (one reviewed link, six channels, explicit join), `roleSidebar.py`, `channelAccess.py`, `layout.py`, `layoutIntegration.py` and `roles.py` in the pinned isolated Synapse environment. The packaged `--login` test also checks a listed text channel, the role preset, grant/removal without restart and removal after a voice-room join without audio. No private deployment or account is required.
 
 Install the [bench prerequisites](../README.md#development), libseccomp, and dependencies with `npm ci` in `client` and `server/livekit-auth`. From the repository root:
 

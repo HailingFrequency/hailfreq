@@ -1,66 +1,40 @@
-# Troubleshooting
+# Troubleshoot the published server kit
+
+Work from the extracted `hailfreq-server/` directory. Keep logs private: they can include account IDs, addresses, tokens or request URLs. Share only the relevant error after redaction. Do not post `.env`, rendered configuration or full Compose output.
 
 ## Stack won't start
 
-**Symptom:** `docker compose up -d` exits with errors.
-
-Common causes:
-
-- **Missing variables in `.env`.** Check that all four required vars (`HAILFREQ_DOMAIN`, `HAILFREQ_SERVER_HOSTNAME`, `HAILFREQ_ADMIN_EMAIL`, `HAILFREQ_PUBLIC_IP`) are set.
-- **Port conflicts.** Run `sudo lsof -i :80 -i :443 -i :3478 -i :5349 -i :7881 -i :50000` to find conflicts.
-- **Docker not running.** `sudo systemctl status docker`.
-
-## Synapse healthcheck fails
-
 ```bash
-docker compose logs --tail=100 synapse
+docker compose config --quiet
+docker compose ps -a
+docker compose logs --tail=50 bootstrap postgres synapse
 ```
 
-Look for:
+- Missing files: use the [full archive](../README.md#download-and-verify). Check that `Caddyfile` is a nonempty file, not a directory created by a failed bind mount. The archive omits it. See [configuration](deployment.md#configure-the-kit).
+- Missing settings: check all four `HAILFREQ_*` values and any shell overrides. Look for conflicting container names, networks and [host ports](deployment.md#firewall). Never remove an unfamiliar project or volume to resolve a collision.
+- Bootstrap or `envsubst` failure: check outbound package access from containers. In this kit `bootstrap` should stay running. An exited bootstrap is expected only in the separate bridge deployment.
 
-- **"sqlalchemy could not connect"** → Postgres not up yet, or password mismatch in `.env`.
-- **"signing.key not found"** → first startup; wait 30s and re-check.
-- **"OIDC discovery failed"** → CitizenID unreachable; check `docker compose exec synapse curl https://citizenid.space/.well-known/openid-configuration`.
+## Synapse fails its health check
 
-## Caddy can't get a Let's Encrypt cert
+Check PostgreSQL health first. The password comes from the generated secrets volume, not `.env`. If a working installation reports authentication errors or a missing signing key, stop and check the project and [volume set](backup.md#what-to-keep-together). Do not delete the bootstrap marker or create new credentials.
 
-```bash
-docker compose logs --tail=100 caddy
-```
+The Synapse entrypoint already sets `/data` ownership to UID and GID 991 inside the container. For permission errors, check volume mounts, rootless user mappings and host security labels. Don't recursively change ownership of a guessed host path. The bundled health script probes host port 8008, which isn't published. Use the [HTTPS checks](deployment.md#check-the-server) instead.
 
-Most common causes:
-
-- DNS A record not yet propagated. Verify with `dig +short YOUR_DOMAIN`.
-- Port 80 not reachable from the public internet. Verify with `curl http://YOUR_DOMAIN/.well-known/acme-challenge/test` from somewhere off the VPS.
-- Rate-limited by Let's Encrypt (50 certs per registered domain per week). Wait or use staging mode.
-
-## Voice doesn't work but chat does
-
-This is almost always a firewall/NAT issue with WebRTC.
+## Caddy fails or clients reach the wrong server
 
 ```bash
-# Check that LiveKit is reachable on the host network
-curl -fSs http://localhost:7880/ && echo "LiveKit signaling OK"
-
-# Check that UDP ports are open externally (use a tool like https://portchecker.co)
-# Required: 3478, 5349, 49152-49999, 50000-50100 — all UDP
+docker compose logs --tail=50 caddy
 ```
 
-If members can connect to chat but not voice, it's usually:
+Check [A and AAAA records](dns-setup.md#verify-the-records), certificate names and external reachability on TCP 80 and 443. If certificate issuance is rate-limited, respect the retry time. For delegation, inspect the identity site's discovery JSON and the service hostname's Matrix versions response separately. The sample proxy returns 404 at `/` by design.
 
-- UDP ports blocked at the VPS firewall
-- LiveKit's `external_ip` in `livekit.yaml` doesn't match the VPS public IP
-- VPS hosting provider blocks WebRTC ports (some shared hosting does this; not an issue at Hetzner/DO/Linode/etc.)
+## Chat works but voice does not
 
-## CitizenID login fails
+1. Check `/lk-auth/health` on the service hostname, then confirm the account **joined** the Matrix room. A pending invitation isn't membership. A healthy authorizer can still deny a token.
+2. Check WebSocket routing. The sample strips `/livekit` before forwarding `/rtc` paths. The local Caddy container must reach the host gateway on TCP 7880. Keep that port closed to the internet.
+3. If signaling returns 404 on `/rtc/v1` or listeners connect but a microphone won't publish, check client and LiveKit versions. `kit-v0.3.1` specifies LiveKit `v1.7`, which predates that signaling route. The `master` Compose file specifies `v1.12.0`. Review and [test an upgrade](update.md) separately instead of replacing the entire deployment with the checkout.
+4. If signaling works but audio fails, confirm `HAILFREQ_PUBLIC_IP` and the [media and relay ports](deployment.md#firewall) through both provider and host firewalls. Test with two accounts on different networks. HTTPS, a port checker or a running coturn process doesn't establish a working media path. Check TURN certificates separately.
 
-See "Troubleshooting" in [`citizenid-setup.md`](citizenid-setup.md).
+## Login or recovery fails
 
-## Members say their messages are unreadable on a new device
-
-This is expected E2E behavior. The member needs to either:
-
-1. Verify the new device from an already-signed-in device (SAS emoji comparison), OR
-2. Restore from their Recovery Key.
-
-If they lost both: encrypted history is permanently unrecoverable. This is by design — there is no operator backdoor. Direct them to set up Recovery Key properly on all future devices.
+Use local accounts on the stock kit. See [CitizenID](citizenid-setup.md) for custom OIDC deployments. For unreadable encrypted history on a new device, keep the old device signed in. Use device verification and key sharing where available, or restore a member's encrypted key backup with their own recovery material. An administrator cannot decrypt that history from the server backup.

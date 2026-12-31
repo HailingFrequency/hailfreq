@@ -1,18 +1,22 @@
 name: Feedback / general comment
-description: Share what's working, what feels off, or general impressions.
+description: Share public feedback about what worked well or where you got stuck.
 title: "[feedback] "
-labels: ["feedback"]
 body:
   - type: markdown
     attributes:
       value: |
-        Feedback that isn't a bug or a specific feature request is welcome here. Things like
-        "the new bridge UX feels confusing" or "this would be perfect except for X" land here.
+        **This issue is public.** If you suspect a vulnerability, [report it privately](https://github.com/HailingFrequency/hailfreq/blob/master/SECURITY.md) instead.
+
+        Keep personal details, contact information, account IDs, private conversations and server details
+        out of the title, feedback and replies. Don't post invitations, raw logs, screenshots,
+        configuration files, passwords, tokens or recovery keys.
 
   - type: textarea
     id: feedback
     attributes:
       label: What's on your mind?
+      description: A short example of how you use Hailfreq helps us understand your feedback.
+      placeholder: I could hear both groups clearly, but it took me a while to figure out which net I was talking to.
     validations:
       required: true
 
@@ -21,9 +25,9 @@ body:
     attributes:
       label: What kind of feedback is this?
       options:
-        - UX confusion
-        - Something that works well (positive)
-        - Documentation gap
+        - Something was confusing
+        - Something worked well
+        - The instructions were unclear or incomplete
         - General impression
         - Other
     validations:
@@ -33,4 +37,4 @@ body:
     id: version
     attributes:
       label: Hailfreq version (optional)
-      placeholder: "0.1.0"
+      placeholder: Desktop v0.3.0, kit-v0.3.1 or a development build

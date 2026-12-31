@@ -1,115 +1,86 @@
-# Getting started with Hailfreq
+# Your first radio check
 
-This guide is for testers who've been granted access to the test server. If you haven't been invited yet, see [test-server access request](../../issues/new?template=access-request.yml).
+This guide is for the [desktop v0.3.0 download](https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0). You'll need a community server address and an account. A *net* is a radio channel. Start with one net and a friend who can answer you.
 
-## 1. Download the installer
+**Seeing Talk and Listen instead of Monitor?** You're using the development [Lounge](../client/radio/matrix/README.md#first-login-in-the-lounge). Its controls and invitations are different.
 
-Grab the right installer for your OS from the [Releases](../../releases) page.
+## Find a server
 
-- **Linux:** `Hailfreq-0.1.0-x86_64.AppImage`
-- **Windows:** `Hailfreq-0.1.0-x64.exe`
+Ask the person who invited you for the server domain, how to sign in and which net to join. Keep private invitations out of GitHub issues. If you're setting up a server for your group, use the [server kit guide](../server/README.md) instead.
 
-(macOS is not supported. There's no installer.)
+To volunteer for the project test server, [request access](https://github.com/HailingFrequency/hailfreq/issues/new?template=access-request.yml). The request is public. Test access is by invitation, availability can vary and test data may be cleared between test cycles. Use it only for information you can afford to lose.
 
-## 2. Install
+## Install the desktop app
 
-### Linux
-
-```bash
-chmod +x Hailfreq-0.1.0-x86_64.AppImage
-./Hailfreq-0.1.0-x86_64.AppImage
-```
-
-The AppImage is self-contained — no install step, just run it. If you want it in your launcher, drop it somewhere persistent and create a `.desktop` file (or use AppImageLauncher).
+Download the file for your system from the [v0.3.0 release](https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0). The installers are unsigned. Check the download source and compare the file's SHA-256 with the value GitHub lists for that asset. If they differ, don't run the file.
 
 ### Windows
 
-Double-click `Hailfreq-0.1.0-x64.exe`. The installer is unsigned, so Windows SmartScreen will show "Windows protected your PC" — click **More info → Run anyway**. This is a one-time thing per installer version. A signed installer is on the roadmap; for now, you're trusting the build directly from this repo's Releases page.
+Download `Hailfreq-0.3.0-x64.exe`. In PowerShell, from the download folder:
 
-### Both
+```powershell
+Get-FileHash -Algorithm SHA256 .\Hailfreq-0.3.0-x64.exe
+```
 
-The first launch shows the "configure server URL" prompt. Use the URL provided in your access invite.
+Open the verified installer if you trust its source. Windows SmartScreen may warn about the unsigned app. If your computer is managed, follow your organization's software policy.
 
-## 3. First sign-in
+### Linux
 
-You have two login methods:
+Download `Hailfreq-0.3.0-x86_64.AppImage`. In the download folder, check the file:
 
-### CitizenID (recommended for SC players)
+```bash
+sha256sum Hailfreq-0.3.0-x86_64.AppImage
+```
 
-If you have a CitizenID account linked to your RSI handle, click **Sign in with CitizenID**. Your RSI handle becomes your verified identity in Hailfreq and crew detection (Star Citizen integration) maps directly to your account.
+Once you've verified the download, make it executable and start the app:
 
-### Local account
+```bash
+chmod +x Hailfreq-0.3.0-x86_64.AppImage
+./Hailfreq-0.3.0-x86_64.AppImage
+```
 
-If you don't have CitizenID, the server admin will give you a username + password for a local Matrix account. Click **Sign in with username/password** and use those credentials.
+## Sign in and save your key
 
-## 4. Encryption setup
+1. Enter your community's domain in **Server URL**. The **Display label** is how you'll recognize it in your sidebar. Choose **Add server**.
+2. Use **Sign in with CitizenID** if your server offers it, or enter your local username and password and choose **Sign in**.
+3. When you see **Save your Recovery Key**, store it privately, for example in a password manager. Confirm you've saved it, then choose **Continue to Hailfreq**. Keep a separate key for each server.
+4. In the audio wizard, check that the mic meter responds to your voice and you can hear the test tone. Consider starting with headphones and push-to-talk. Check the mode and key on the net itself before you speak.
 
-On first sign-in, Hailfreq sets up Matrix end-to-end encryption automatically:
+A Recovery Key helps restore encrypted history from a backup on a new device. It doesn't reset your password. Keep your old device signed in until you've checked access on the new one. Never give anyone the key, including an administrator or someone offering support.
 
-1. **Cross-signing keys** are generated and uploaded encrypted with your password.
-2. **A Recovery Key** is displayed once. **Write it down.** This is the only way to recover your account if you lose your device and forget your password.
-3. **Key backup** is initialized.
+## Talk to your group
 
-Storing the Recovery Key safely matters. Encryption protects you from the server operator seeing your messages, but the operator can't help you recover lost keys either.
+![Example desktop net panel. Scouts and Mining crew are monitored with separate Hold keys. Haulers is not monitored.](images/desktop-nets-v0.3.0.png)
 
-## 5. Verify another device (optional, recommended)
+*Example using the v0.3.0 controls and fictional nets. F8 and F9 are choices for this example, not defaults.*
 
-If you sign in on a second device (or another tester signs in), you can verify each other via either:
+1. Find the net your group named. Select **Hold** before assigning a key. Changing modes clears the previous key.
+2. Use **Click to set** or click the existing binding and press an unused key. Choose **Monitor**. The button changes to **Monitoring** when you've joined the audio.
+3. Hold your key, say “Radio check,” then release. Ask your friend to repeat what they heard. Confirm that you hear their reply and that they stop hearing you when you release the key.
+4. To stop listening to that net, choose **Monitoring** again. Check any other nets you're monitoring separately.
 
-- **SAS emoji** — both devices show the same emoji sequence; you confirm verbally
-- **QR code** — one device shows a QR; the other scans it
+Once that works, try a second net with a different key. In the example, you can listen to both groups and hold F9 to answer the mining crew. The scouts have higher priority, so the crew audio gets quieter when a scout speaks.
 
-Verification means the messages between you are confirmed end-to-end encrypted with no man-in-the-middle.
+| Mode | When your microphone transmits |
+| --- | --- |
+| Hold | While you hold the assigned key. |
+| Tap | From the first press until you press the key again. |
+| Voice | Automatically when sound crosses your threshold. Background noise can trigger it. |
 
-## 6. Try the voice features
+Global shortcuts can work outside the app. On Wayland, v0.3.0 can't reliably restrict push-to-talk to a focused game. Use a key you won't type into another window.
 
-The test server has some pre-created nets. Click **Monitor** on a net to start listening; the PTT key is configurable per-net via the net's settings.
+## If something doesn't work
 
-Three PTT modes, set per-net:
+| What you see | What to check |
+| --- | --- |
+| The server doesn't appear | Confirm the domain with your organizer. A server address and a private invitation are different. |
+| **No nets yet** | Confirm you're on the right server and ask the organizer whether your account belongs to the net. Creating another net won't connect you to theirs. |
+| You can hear them but they can't hear you | Check the hardware mute switch, OS microphone permission, and the mode and key on that net. Look for a shortcut error. |
+| You can't hear them | Check the output device and the volume slider for the monitored net. Have the other person confirm the destination they're using. |
+| Audio is doubled | Check whether two people are relaying the same nets. Agree on a single bridge operator. |
 
-- **Tap-to-toggle** — press once to open mic, again to close
-- **Press-and-hold** — mic open while you hold the key
-- **Voice activation** — mic opens when you speak (VAD threshold configurable)
+## Send feedback
 
-If you want PTT to only fire when Star Citizen is the focused window, enable **Focused-app PTT** via the crosshair icon at the bottom of the server sidebar.
+For a [bug report](https://github.com/HailingFrequency/hailfreq/issues/new?template=bug.yml), include the version, operating system, what you did and what each person heard. Use the [feedback form](https://github.com/HailingFrequency/hailfreq/issues/new?template=feedback.yml) for confusing steps or the [feature form](https://github.com/HailingFrequency/hailfreq/issues/new?template=feature.yml) for new ideas.
 
-## 7. What to test (in priority order)
-
-These are the highest-leverage things for us to learn before shipping wider:
-
-### Voice quality
-- Does the audio sound clean over your normal connection?
-- Are there glitches when you tap PTT mid-sentence?
-- When multiple people in a net speak, does priority ducking feel right or is it annoying?
-
-### Star Citizen integration
-- Launch SC, board your ship as pilot. Does Hailfreq auto-create the ship-net within ~1 second?
-- Have a friend board your ship (in-game). Does Hailfreq show the boarding toast with the right RSI handle?
-- Crash your ship intentionally. Does the ship-net auto-close? (This one is partly to validate the destruction regex, which is a placeholder pending real log data — so any feedback here is valuable.)
-
-### Multi-server
-- If you have access to multiple Hailfreq servers, does the sidebar render them all correctly?
-- Switching between servers — any voice glitches?
-
-### Net bridges
-- Only relevant if you're in an allied-org scenario. Create a bridge between two of your nets via the **Bridges** tab in the admin board. Try each mode (smart / always-on / ptt-relay).
-
-### Screen sharing
-- Click **Share** on any monitored net. Pick a screen or window. Can other people in the net see it?
-- Try sharing with system audio (check the box in the picker).
-
-## 8. Report what you find
-
-Anything broken or weird: [open a Bug report](../../issues/new?template=bug.yml).
-
-Feature ideas: [open a Feature request](../../issues/new?template=feature.yml).
-
-General impressions, UX confusions, "this works great but...": [open Feedback](../../issues/new?template=feedback.yml).
-
-For security findings, **do not open a public issue.** See [`SECURITY.md`](../SECURITY.md).
-
-## 9. Privacy expectations
-
-- The test server's operator (the project maintainer) can see metadata (who is in which room, when you connect, room names) but cannot decrypt content (voice, chat, screen shares). Full threat model in [`docs/superpowers/specs/2026-05-26-hailfreq-design.md`](superpowers/specs/2026-05-26-hailfreq-design.md), §3.
-- The test server has no SLA. If it's down, it's down. Report via Issues with `[test-server-down]` in the title.
-- Test data on the server may be wiped between major test cycles. Don't rely on it for anything you can't lose.
+Issues are public. Leave out private room names, account details, invitation links, keys, raw logs and unredacted screenshots. Send security concerns through the [private reporting channel](../SECURITY.md).

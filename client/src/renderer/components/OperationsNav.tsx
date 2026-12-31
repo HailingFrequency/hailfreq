@@ -3,6 +3,13 @@ import type { Operation } from "../matrix/operationTypes";
 import { sortOperationsForSelector } from "./sidebarModeHelpers";
 import "./operationsNav.css";
 const shapes = {
+  chevron: "m6 9 6 6 6-6",
+  details: "M3 4h18v16H3zM15 4v16",
+  mic: "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4M9 22h6",
+  muted: "M9 5a3 3 0 0 1 6 0v5M9 9v3a3 3 0 0 0 5 2M5 11a7 7 0 0 0 12 5M19 12v-1M12 18v4M9 22h6M3 3l18 18",
+  phones: "M3 16v-4a9 9 0 0 1 18 0v4M3 14h4v7H5a2 2 0 0 1-2-2zM21 14h-4v7h2a2 2 0 0 0 2-2z",
+  leave: "M2 13q10-10 20 0v3l-5 1-1-4q-4-2-8 0l-1 4-5-1z",
+  gear: "M10 2h4l.6 2.7 2 .9L19 4l2 3.6-1.9 2 .2 2.3L22 13l-1 4-3-.1-1.6 1.6.1 2.3-4.5 1.1-1.2-2.5-2.4-.6-2.1 1.4-3-3.2 1.4-2.4-.5-2.2L2 11l1-4 2.7.1L7.5 5l.2-2zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",
   home: "M3 10 12 3 21 10V21H15V14H9V21H3Z",
   calendar: "M4 5H20V21H4ZM8 3V7M16 3V7M4 10H20M8 14H10M14 14H16M8 17H10",
   hangar: "M3 21V9L12 3 21 9V21M7 21V12H17V21M7 16H17M7 19H17",

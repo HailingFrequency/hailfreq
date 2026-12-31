@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   registration,
   RegistrationError,
@@ -25,18 +25,41 @@ function shouldRetryCount(error: unknown) {
   );
 }
 
+function RegistrationHistory({ audit }: Pick<Review, "audit">) {
+  if (!audit.length) return <p>No registration history yet.</p>;
+  return (
+    <>
+      {audit.map((a, i) => (
+        <div key={i} className="reg-event">
+          <strong>
+            {a.username} · {a.action}
+          </strong>
+          <small>
+            {a.actor} · {new Date(a.at).toLocaleString()}
+          </small>
+        </div>
+      ))}
+    </>
+  );
+}
+
+export type QueuePage = "requests" | "links" | "history";
 export function RegistrationQueue({
   server,
   nodes = [],
+  listedChannels,
   open,
   setOpen,
+  settings,
 }: {
   server: RegistrationServer;
   nodes?: HierarchyNode[];
+  listedChannels?: number;
   open: boolean;
   setOpen: (value: boolean) => void;
+  settings?: (open: ((page: QueuePage) => void) | undefined) => ReactNode;
 }) {
-  const [managing, setManaging] = useState(false);
+  const [view, setView] = useState<QueuePage>("requests");
   const [count, setCount] = useState<number | "?" | null>(null);
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
@@ -79,7 +102,12 @@ export function RegistrationQueue({
       clearTimeout(timer);
     };
   }, [open, server]);
-  async function load(decide = false) {
+  function show(page: QueuePage) {
+    if (count === null || busy) return;
+    setOpen(true);
+    void load(false, page);
+  }
+  async function load(decide = false, page: QueuePage = "requests") {
     if (busy) return;
     setBusy(true);
     setMessage("");
@@ -101,6 +129,7 @@ export function RegistrationQueue({
       const updated = await registration(server, { action: "queue" });
       setReview(updated);
       setCount(updated.requests.length);
+      setView(page);
     } catch (e) {
       setReview(undefined);
       setChoice(undefined);
@@ -122,7 +151,7 @@ export function RegistrationQueue({
       setReview(undefined);
       setError("");
       setMessage("");
-      setManaging(false);
+      setView("requests");
       setOpen(false);
     }
   }
@@ -133,34 +162,44 @@ export function RegistrationQueue({
           className="reg-badge"
           aria-label={`Registration requests (${count === "?" ? "count unavailable" : count})`}
           title="Registration requests"
-          onClick={() => {
-            setOpen(true);
-            void load();
-          }}
+          onClick={() => show("requests")}
         >
           <span aria-hidden="true">♙</span>
           <span className="reg-caption">Requests</span> <b>{count}</b>
         </button>
       )}
+      {settings?.(count === null ? undefined : show)}
       {open && (
         <LoungeDialog
-          title={managing ? "Invite links" : "Registration requests"}
+          title={
+            view === "links" ? "Invite links" :
+            view === "history" ? "Registration history" : "Registration requests"
+          }
           close={close}
           busy={busy}
           kicker="SERVER ADMINISTRATION"
         >
-          {managing ? (
+          {view === "links" ? (
             <LinkManager
               server={server}
               nodes={nodes}
+              listedChannels={listedChannels}
               close={close}
               back={() => {
-                setManaging(false);
+                setView("requests");
                 void load();
               }}
               busy={busy}
               setBusy={setBusy}
             />
+          ) : view === "history" && review ? (
+            <div className="lg-stack reg-admin">
+              <div className="reg-line">
+                <Button variant="ghost" onClick={() => setView("requests")}>Requests</Button>
+                <Button variant="ghost" onClick={close}>Close</Button>
+              </div>
+              <RegistrationHistory audit={review.audit} />
+            </div>
           ) : (
             <div className="lg-stack reg-admin">
               <p>
@@ -206,7 +245,7 @@ export function RegistrationQueue({
                   <div className="reg-line">
                     <Button
                       disabled={busy || !review}
-                      onClick={() => setManaging(true)}
+                      onClick={() => setView("links")}
                     >
                       Invite links
                     </Button>
@@ -281,16 +320,7 @@ export function RegistrationQueue({
                       ))}
                       <details>
                         <summary>Registration history</summary>
-                        {review.audit.map((a, i) => (
-                          <div key={i} className="reg-event">
-                            <strong>
-                              {a.username} · {a.action}
-                            </strong>
-                            <small>
-                              {a.actor} · {new Date(a.at).toLocaleString()}
-                            </small>
-                          </div>
-                        ))}
+                        <RegistrationHistory audit={review.audit} />
                       </details>
                     </>
                   )}

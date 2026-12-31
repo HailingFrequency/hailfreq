@@ -10,6 +10,7 @@ NAME = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
 API = "org.freedesktop.portal.GlobalShortcuts"
 LABELS = {"crew": "F8", "orders": "F9"}
+LOUNGE = {"talk": "push to talk", "mute": "toggle mute", "deafen": "toggle deafen"}
 V = GLib.Variant
 XML = """<node><interface name="org.freedesktop.portal.GlobalShortcuts">
 <method name="CreateSession"><arg type="a{sv}"/><arg type="o" direction="out"/></method>
@@ -33,8 +34,8 @@ def method(bus, sender, path, interface, name, parameters, invocation):
             )
             return
         if "--test" not in sys.argv:
-            profiles = ("alpha", "charlie")
-            profile = profiles[min(len(registered), 1)]
+            profiles = ("alpha", "alpha", "charlie") if "--lounge" in sys.argv else ("alpha", "charlie")
+            profile = profiles[min(len(registered), len(profiles) - 1)]
             entry = Path(
                 "/tmp/bench",
                 profile,
@@ -70,18 +71,22 @@ def method(bus, sender, path, interface, name, parameters, invocation):
     else:
         handle, shortcuts, parent = args
         routes = [route for route, _ in shortcuts]
+        descriptions = {r: f"Hailfreq {r} PTT" for r in LABELS}
+        if "--lounge" in sys.argv:
+            descriptions.update({r: f"Hailfreq Lounge {name}" for r, name in LOUNGE.items()})
         if (
             handle != handles.pop(sender)
             or parent
             or not routes
-            or shortcuts != [(r, {"description": f"Hailfreq {r} PTT"}) for r in routes]
+            or shortcuts != [(r, {"description": descriptions[r]}) for r in routes]
         ):
             raise ValueError("invalid bind")
         client, session = sender, handle
         print("bound", *routes, flush=True)
         if "--pending" in sys.argv:
             return
-        labels = {r: LABELS[r] for r in routes}
+        available = {**LABELS, "talk": "F10", "mute": "F11", "deafen": "F12"}
+        labels = {r: available[r] for r in routes}
         if "--partial" in sys.argv:
             labels = {"crew": "Ctrl+Ä", "orders": ""}
         if "--extra" in sys.argv:

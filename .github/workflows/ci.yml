@@ -17,7 +17,7 @@ permissions: {}
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -42,7 +42,7 @@ jobs:
         run: npm run lint
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -61,6 +61,9 @@ jobs:
       - name: Install dependencies
         working-directory: client
         run: npm ci --ignore-scripts
+
+      - name: Check desktop and server release boundaries
+        run: node --test client/scripts/release-policy.test.cjs
 
       - name: Unit tests
         working-directory: client

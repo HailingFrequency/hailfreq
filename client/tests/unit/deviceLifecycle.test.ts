@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { DeviceBusyError } from "../../src/renderer/matrix/deviceStore";
 import { AppState } from "../../src/renderer/AppState";
 import type { StoredCredentials } from "@shared/ipc";
 import type { ServerEntry } from "@shared/types";
@@ -29,7 +30,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("../../src/renderer/screens/Home", () => ({ Home: () => null }));
 const stopped = vi.hoisted(() => ({
-  share: vi.fn(), voice: vi.fn(async () => {}), client: vi.fn(async () => {}),
+  busy: false, share: vi.fn(), voice: vi.fn(async () => {}), client: vi.fn(async () => {}),
 }));
 vi.mock("../../src/renderer/voice/VoiceEngine", () => ({
   VoiceEngine: class { async setAudioDevices() {} shutdown = stopped.voice; },
@@ -39,6 +40,7 @@ vi.mock("../../src/renderer/share/ShareEngine", () => ({
 }));
 vi.mock("../../src/renderer/matrix/client", () => ({
   startClient: async (record: StoredCredentials, save?: (record: StoredCredentials) => Promise<void>) => {
+    if (stopped.busy) throw new DeviceBusyError();
     await save?.({ ...record, localDevice: { key: "", fingerprint: "" } });
     return { shutdown: stopped.client, client: { getUserId: () => record.userId, getDeviceId: () => record.deviceId } };
   },
@@ -67,7 +69,7 @@ async function mount(invoke: (channel: string, args: Args) => unknown) {
   await new Promise(resolve => setImmediate(resolve));
   return { ...render(), unmount() { hooks.mounted = false; cleanup(); } };
 }
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { stopped.busy = false; vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 it("keeps an application on its original server when the underlying router changes", async () => {
   const { view, sidebar } = await mount(() => undefined);
@@ -212,4 +214,23 @@ it.each(["mounted", "retrying"])("unmount releases a %s device without logging o
   expect(stopped.share).toHaveBeenCalledOnce();
   expect(stopped.voice).toHaveBeenCalledOnce();
   expect(stopped.client).toHaveBeenCalledExactlyOnceWith();
+});
+
+it("offers retry instead of replacing a busy saved device, then restores without writing", async () => {
+  const stored = { ...replacement, userId: entry.userId, lastLoginMethod: entry.lastLoginMethod,
+    localDevice: { key: "", fingerprint: "" } };
+  const writes: string[] = [];
+  vi.stubGlobal("fetch", async () => Response.json({ user_id: stored.userId, device_id: stored.deviceId }));
+  stopped.busy = true;
+  const { view } = await mount(channel => {
+    if (channel === "tokens:load") return stored;
+    writes.push(channel);
+  });
+  expect(view.instance.screen).toMatchObject({ kind: "locked", busy: true, message: expect.stringMatching(/tray/i) });
+  await view.onUnlock(true);
+  expect(render().view.instance.screen.kind).toBe("locked");
+  stopped.busy = false;
+  await view.onUnlock(false);
+  expect(render().view.instance.screen.kind).toBe("home");
+  expect(writes).toEqual([]);
 });

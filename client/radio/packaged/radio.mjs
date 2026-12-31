@@ -305,6 +305,30 @@ async function observe(page) {
       if (options?.audio) calls++;
       const stream = await get(options);
       for (const track of stream.getAudioTracks()) inputs.add(track);
+      if (window.silentPress || window.testGate) {
+        // Only in this disposable browser: feed a zero-gain signal into
+        // the entire mic graph, including the published clone, not the UI.
+        window.silentPress = false;
+        const ctx = new AudioContext();
+        const silent = ctx.createMediaStreamDestination();
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        if (window.testGate) {
+          window.testGate=false;
+          window.testLevel = value=>{gain.gain.value=value;};
+        }
+        ctx.createMediaStreamSource(stream).connect(gain).connect(silent);
+        const input = silent.stream.getAudioTracks()[0];
+        inputs.add(input);
+        const stop = input.stop.bind(input);
+        input.stop = () => {
+          stop();
+          stream.getTracks().forEach(track=>track.stop());
+          void ctx.close();
+        };
+        await ctx.resume();
+        return silent.stream;
+      }
       return stream;
     };
     const source = AudioContext.prototype.createMediaStreamSource;
@@ -417,11 +441,13 @@ export async function run(stations, launch) {
     await click(cap.getByRole('dialog',{name:'My hangar'}),'Close hangar');
     await click(cap,'Operations calendar');
     await click(cap.getByRole('dialog',{name:'Operations calendar'}),'Close calendar');
+    await click(cap,'Personal settings');
     const theme=cap.getByRole('combobox',{name:'Theme',exact:true});
     assert.equal(await theme.inputValue(),'default');
     await theme.selectOption('rpk');
     await cap.locator('.hf-shell[data-skin="rpk"]').waitFor();
     await theme.selectOption('default');
+    await click(cap,'Close settings');
     await click(cap,'Set up General');
     const starter=cap.getByRole('dialog',{name:'Set up General'});
     await click(starter,'Cancel');
@@ -502,29 +528,118 @@ export async function run(stations, launch) {
     await button(cap,'Stop listening to Briefing room').waitFor();
     await click(cap,'logistics');
     await cap.getByLabel('Message input for logistics').waitFor();
+    stage='compact dock';
+    const dock=cap.locator('.hf-console');
+    const meter=dock.getByRole('meter',{name:'Outgoing microphone level'});
+    await dock.locator('[role=meter]').waitFor({timeout:3000});
+    assert.equal(await dock.getAttribute('data-phase'),'muted');
+    assert.equal(await meter.getAttribute('aria-valuenow'),'0');
+    const normal = await cap.evaluate(()=>({width:innerWidth,height:innerHeight}));
+    for(const width of [390,760,1024,1280,1536]) {
+      await cap.setViewportSize({width,height:700});
+      await meter.hover({timeout:3000});
+      const details=dock.getByRole('tooltip');
+      await details.waitFor({timeout:2000});
+      assert((await details.textContent()).includes('General / General Voice'));
+      assert(await details.evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0 && r.left>=0 && r.right<=innerWidth}));
+      for(const name of ['Unmute microphone','Push to talk','In voice','Disconnect from channel','Personal settings']) {
+        assert(await button(cap,name).evaluate(el=>{
+          const r=el.getBoundingClientRect();
+          return r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        }));
+      }
+    }
+    await cap.setViewportSize(normal);
+    await click(cap,'Personal settings');
     await theme.selectOption('rpk');
-    await cap.locator('.hf-console').getByText('General / General Voice',{exact:true}).waitFor();
+    await click(cap,'Close settings');
+    await cap.locator('.hf-console .hf-route').getByText('General / General Voice',{exact:true}).waitFor();
     await button(cap,'Unmute microphone').waitFor();
     assert.equal(await cap.evaluate(()=>window.radioProbe().calls),0);
+    await click(cap,'Personal settings');
     await theme.selectOption('default');
+    await click(cap,'Close settings');
     await click(cap,'In voice');
     const calls=cap.getByRole('dialog',{name:'In voice'});
     await calls.getByText('Listen only · General / Briefing room',{exact:true}).waitFor();
     await click(calls,'Close');
     await click(cap,'Unmute microphone');
     const ptt=button(cap,'Push to talk');
+    stage='private inbox interlock';
+    const messages=button(cap.locator('.hf-servers'),'Messages');
+    await messages.press('Enter');
+    const inbox=cap.getByRole('dialog',{name:'Private messages'});
+    await inbox.waitFor();
+    assert(await cap.locator('.hf-console .hf-transmit').isDisabled());
+    assert.equal(await cap.evaluate(()=>window.radioProbe().calls),0);
+    await click(inbox,'Close messages');
+    await cap.getByLabel('Message input for logistics').waitFor();
+    await button(cap,'Stop listening to Briefing room').waitFor();
+    assert(await ptt.isEnabled());
     stage='live Lounge audio';
     await ptt.hover();await cap.mouse.down();
     try{
       await pilot.waitForFunction(()=>window.radioProbe().sounds>0,undefined,{timeout:6000});
       console.log('PASS: invited member received real synthetic General Voice audio');
+      stage='Lounge meter sending';
+      await cap.waitForFunction(()=>{
+        const dock=document.querySelector('.hf-console[data-phase="sending"]');
+        return Number(dock?.querySelector('[role=meter]')?.getAttribute('aria-valuenow'))>0 &&
+          dock?.querySelector('[role=tooltip]')?.textContent.includes('EncryptionActive') &&
+          dock?.querySelector('[role=tooltip]')?.textContent.includes('Outgoing audioSending') &&
+          !!document.querySelector('.hf-voice .hf-speaking-bars');
+      },undefined,{timeout:6500});
+      stage='Lounge remote speaking';
+      await pilot.locator('.hf-voice .hf-speaking-bars').first().waitFor({state:'attached',timeout:5500});
+      console.log('PASS: mic meter, encrypted outbound packets, local and remote speaking indicators');
     }finally{await cap.mouse.up();}
     await pilot.waitForFunction(()=>window.radioProbe().sounds===0);
+    assert.equal(await cap.evaluate(()=>window.radioProbe().calls),1);
+    await cap.locator('.hf-console[data-phase="ready"] [role=meter][aria-valuenow="0"]').waitFor({timeout:2500});
+    stage='held dock control during workspace change';
+    await ptt.hover();await cap.mouse.down();
+    try {
+      await pilot.waitForFunction(()=>window.radioProbe().sounds>0,undefined,{timeout:6000});
+      // Simulate a second input invoking Operations without first moving focus.
+      await cap.locator('button[title="Operations"]').evaluate(el=>el.click());
+      await cap.locator('.ops-layout').waitFor();
+      await pilot.waitForFunction(()=>window.radioProbe().sounds===0,undefined,{timeout:3000});
+      await cap.waitForFunction(()=>!window.radioProbe().capture && !window.radioProbe().senders,undefined,{timeout:3000});
+      assert.equal(await cap.evaluate(()=>window.radioProbe().calls),2);
+      await click(cap,'Return to Lounge');
+    } finally {await cap.mouse.up();}
+    console.log('PASS: dock teardown during hold stops voice');
+    stage='personal settings during held PTT';
+    await ptt.hover();await cap.mouse.down();
+    try {
+      await pilot.waitForFunction(()=>window.radioProbe().sounds>0,undefined,{timeout:6000});
+      await button(cap,'Personal settings').evaluate(el=>el.click());
+      await cap.getByRole('dialog',{name:'Personal settings'}).waitFor();
+      await pilot.waitForFunction(()=>window.radioProbe().sounds===0,undefined,{timeout:3000});
+      await cap.waitForFunction(()=>!window.radioProbe().capture && !window.radioProbe().senders,undefined,{timeout:3000});
+      await button(cap,'Close settings').press('Enter');
+      await cap.locator('.hf-transmit:enabled').waitFor();
+      assert(await cap.evaluate(()=>!window.radioProbe().capture && window.radioProbe().calls===3));
+    } finally {await cap.mouse.up();}
+    console.log('PASS: personal settings stops voice and closing does not restart capture');
+    stage='Lounge meter silence';
+    await cap.evaluate(()=>{window.silentPress=true;});
+    await ptt.hover(); await cap.mouse.down();
+    try {
+      await cap.locator('.hf-console[data-phase="quiet"] [role=meter][aria-valuenow="0"]').waitFor({timeout:5500});
+      assert.equal(await dock.getAttribute('data-tx'),'false');
+      assert.equal(await cap.locator('.hf-voice .hf-speaking-bars').count(),0);
+      assert(await cap.evaluate(()=>window.radioProbe().senders===1 && window.radioProbe().calls===4));
+      assert.equal(await pilot.evaluate(()=>window.radioProbe().sounds),0);
+      console.log('PASS: silent encrypted sender stays amber, no false speaking badge');
+    } finally { await cap.mouse.up(); }
+    await cap.waitForFunction(()=>!window.radioProbe().capture && !window.radioProbe().senders,undefined,{timeout:3000});
     stage='listen-only capture cutoff';
     await click(cap,'Leave talk room General Voice');
     await cap.locator('.hf-console').getByText('Listen only',{exact:true}).waitFor();
     await button(cap,'Stop listening to Briefing room').waitFor();
     assert.equal(await button(cap,'Push to talk').count(),0);
+    assert.equal(await meter.count(),0);
     await cap.waitForFunction(()=>!window.radioProbe().capture && !window.radioProbe().senders,undefined,{timeout:2400});
     console.log('PASS: leaving Talk stops capture with Listen still connected');
     await click(cap,'Stop listening to Briefing room');
@@ -543,7 +658,8 @@ export async function run(stations, launch) {
     await button(cap,'Disconnect from channel').waitFor({state:'hidden'});
     for (const p of pages) {
       await p.waitForFunction(()=>!window.radioProbe().capture && !window.radioProbe().senders);
-      assert.equal(await p.evaluate(()=>window.radioProbe().calls),p===cap?2:0);
+      // Four General holds (release, teardown, settings, silence), one in Briefing.
+      assert.equal(await p.evaluate(()=>window.radioProbe().calls),p===cap?5:0);
       await p.evaluate(()=>window.beginStationChecks());
     }
     await button(pilot,'Disconnect from channel').waitFor({state:'hidden'});
@@ -552,6 +668,85 @@ export async function run(stations, launch) {
     // Organizer: main key, first post, extra voice key and membership refresh.
     // Invitee: reply in #general. Compare station key sends separately below.
     assert.deepEqual(loungeSends,[4,1,0]);
+    stage = 'Lounge voice settings';
+    await click(cap,'Talk in General Voice');await click(pilot,'Listen to General Voice');
+    await button(cap,'Unmute microphone').waitFor();
+    await button(pilot,'Stop listening to General Voice').waitFor();
+    const dockVoice = async () => {
+      await click(cap.locator('.hf-console'),'Voice & Audio');
+      await button(cap,'Save voice settings').waitFor();
+    };
+    const defaults = cap.getByRole('region',{name:'Lounge defaults'});
+    const inputMode = name=>defaults.getByRole('radio',{name,exact:true}).check();
+    const saveVoice = async () => {
+      await click(cap,'Save voice settings');
+      await cap.getByText('Voice settings saved.',{exact:true}).waitFor();
+      await click(cap,'Close settings');
+      await button(cap,'Unmute microphone').waitFor();
+      await cap.waitForFunction(()=>!window.radioProbe().capture && !window.radioProbe().senders);
+    };
+    const keyed = async (filter=false)=>{
+      await cap.waitForFunction(f=>window.radioProbe().senders===1 && (!f || window.radioProbe().filteredSenders===1),filter,{timeout:6000});
+      await pilot.waitForFunction(()=>window.radioProbe().sounds>0,null,{timeout:7000});
+    };
+    const stopped = async () => {
+      await cap.waitForFunction(()=>!window.radioProbe().senders && !window.radioProbe().capture && !window.radioProbe().filtered,null,{timeout:4000});
+      await pilot.waitForFunction(()=>window.radioProbe().sounds===0,null,{timeout:4000});
+    };
+    await dockVoice();
+    for (const [label,k] of [['PTT','Control+Shift+V'],['mute','F6'],['deafen','F7']]) {
+      await click(cap,`Capture ${label} shortcut`);await cap.keyboard.press(k);
+    }
+    await cap.getByLabel('Noise suppression').selectOption('enhanced');
+    await click(cap,'Test microphone');
+    await cap.getByText(/Test complete.*discarded/).waitFor({timeout:12000});
+    await stopped();await saveVoice();
+    stage='Lounge enhanced hold';await click(cap,'Unmute microphone');
+    await cap.keyboard.down('Control');await cap.keyboard.down('Shift');await cap.keyboard.down('v');
+    await keyed(true);await cap.keyboard.up('v');await cap.keyboard.up('Shift');await cap.keyboard.up('Control');await stopped();
+    await cap.keyboard.press('F7');await button(cap,'Undeafen').waitFor();await cap.keyboard.press('F7');
+    await button(cap,'Unmute microphone').waitFor();await stopped();
+    console.log('PASS: processed mic preview, local PTT chord, RNNoise receiver and deafen');
+    stage='Lounge global PTT portal';
+    portal = spawn('/usr/bin/python3', ['-IBu', '/portal_stub.py','--lounge'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const replies = createInterface({ input: portal.stdout })[Symbol.asyncIterator]();
+    const key = line => portal.stdin.write(line + '\n');
+    assert.equal((await replies.next()).value,'ready');
+    await click(cap,'Enable global shortcuts');await button(cap,'Disable global shortcuts').waitFor();
+    assert.equal((await replies.next()).value,'bound talk mute deafen');
+    await click(cap,'Unmute microphone');await pilot.bringToFront();
+    await cap.waitForFunction(async()=>!(await window.hailfreq.invoke('app:windowFocused')));
+    key('talk down');await keyed(true);key('talk up');await stopped();
+    key('mute down');key('mute up');await button(cap,'Unmute microphone').waitFor();
+    await cap.bringToFront();await click(cap,'Disable global shortcuts');
+    console.log('PASS: Lounge portal background hold, key up and mute');
+    stage='Lounge toggle';await dockVoice();await inputMode('Toggle to talk');await saveVoice();
+    await click(cap,'Unmute microphone');await cap.keyboard.press('Control+Shift+V');await keyed(true);
+    await cap.keyboard.press('Control+Shift+V');await stopped();
+    stage='Lounge open mic override';await dockVoice();
+    await cap.getByRole('checkbox',{name:/Override defaults/}).check();
+    await cap.getByRole('region',{name:'Talk room override'}).getByRole('radio',{name:'Open mic'}).check();
+    await saveVoice();await click(cap,'Unmute microphone');await keyed(true);
+    await cap.getByText('Open mic ON · Mute',{exact:true}).waitFor();
+    await cap.evaluate(()=>window.failOutputProcessor());await stopped();await button(cap,'Unmute microphone').waitFor();
+    console.log('PASS: toggle, room override open mic, processor failure stopped capture');
+    stage='Lounge voice activation';await dockVoice();
+    await cap.getByRole('checkbox',{name:/Override defaults/}).uncheck();
+    await inputMode('Voice activation');await defaults.getByLabel('Automatic sensitivity').uncheck();
+    await defaults.getByRole('slider').press('Home');await saveVoice();
+    await cap.evaluate(()=>{window.testGate=true;});
+    await click(cap,'Unmute microphone');await cap.waitForFunction(()=>window.radioProbe().filtered);
+    await cap.waitForTimeout(550);assert.equal(await cap.evaluate(()=>window.radioProbe().senders),0);
+    await cap.evaluate(()=>window.testLevel(1));await keyed(true);
+    await cap.evaluate(()=>window.testLevel(0));
+    await cap.waitForFunction(()=>!window.radioProbe().senders && window.radioProbe().capture,null,{timeout:5500});
+    await cap.keyboard.press('F6');await stopped();
+    await dockVoice();await inputMode('Hold to talk');await cap.getByLabel('Noise suppression').selectOption('standard');await saveVoice();
+    await click(cap,'Disconnect from channel');await click(pilot,'Disconnect from channel');
+    await button(cap,'Disconnect from channel').waitFor({state:'hidden'});
+    await button(pilot,'Disconnect from channel').waitFor({state:'hidden'});
+    await cap.evaluate(()=>window.beginStationChecks());
+    console.log('PASS: filtered VAD silent start, speech, hangover and mute teardown');
     stage = 'organization';
     await Promise.all(pages.map(ops));
     await click(pilot,'Fleet organizations');
@@ -814,6 +1009,7 @@ export async function run(stations, launch) {
     }
     console.log('Calendar: scheduled creation, read-only pilot and reschedule while connected without capture');
     stage = 'connected desk';
+    assert(await button(pilot.locator('.hf-servers'),'Messages').isDisabled());
     await pilot.getByText(/Leaving the operation desk disconnects/).waitFor();
     await click(pilot,'Briefing');
     await click(pilot,'Close briefing');
@@ -849,16 +1045,12 @@ export async function run(stations, launch) {
     assert.equal(await pilot.getByLabel('Global orders shortcut').count(), 0);
     await click(pilot, 'Cancel');
     // Replace only the desktop service, never the packaged helper, preload or media path.
-    portal = spawn('/usr/bin/python3', ['-IBu', '/portal_stub.py'], { stdio: ['pipe', 'pipe', 'ignore'] });
-    const replies = createInterface({ input: portal.stdout })[Symbol.asyncIterator]();
-    const key = line => portal.stdin.write(line + '\n');
     const bind = async (page, routes) => {
       await click(page, 'Set up global PTT');
       await click(page, 'Enable global PTT');
       await button(page, 'Disable global PTT').waitFor();
       assert.equal((await replies.next()).value, `bound ${routes}`);
     };
-    assert.equal((await replies.next()).value, 'ready');
     await bind(cap, 'crew orders');
     assert.deepEqual(await cap.locator('fieldset kbd').allTextContents(), ['F8', 'F9']);
     key('crew down');
@@ -1205,6 +1397,14 @@ export async function run(stations, launch) {
     }, accounts[1].id));
     console.log('Logout: homeserver confirmed sign-out, credential and both Matrix databases removed');
   } catch (err) {
+    if (stage.startsWith('Lounge meter')) {
+      const phase = await pages[0].evaluate(()=>{
+        const el=document.querySelector('.hf-console');
+        return [el?.getAttribute('data-phase'),el?.querySelector('[role=meter]')?.getAttribute('aria-valuenow'),
+          el?.querySelector('[role=tooltip]')?.textContent.includes('EncryptionActive'),document.querySelectorAll('.hf-speaking-bars').length];
+      });
+      console.log('FAIL: local meter phase, level, encrypted, speakers',JSON.stringify(phase));
+    }
     const line = err.stack?.match(/radio\.mjs:(\d+):/)?.[1];
     console.log(`FAIL: radio stage=${stage} line=${line} kind=${err.name}`);
     for (const p of pages) {

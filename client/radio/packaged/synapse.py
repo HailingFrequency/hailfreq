@@ -79,7 +79,7 @@ def main():
         stage = "synapse"
         secret = secrets.token_urlsafe(32) if sys.argv[2] == "--login" else None
         with (
-            homeserver(secret, layout_practice=bool(secret)) as origin,
+            homeserver(secret) as origin,
             tempfile.TemporaryDirectory() as tls,
             contextlib.ExitStack() as stack,
         ):
@@ -91,6 +91,8 @@ def main():
                 from registration import seed
 
                 (Path(tls) / "seed").write_text(seed(origin, secret))
+                # Existing local player without an invitation or role-directory entry.
+                seed(origin, secret, "delta", False)
             if sys.argv[2] == "--radio":
                 from exercise import station_services
 

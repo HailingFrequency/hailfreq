@@ -1,18 +1,15 @@
-name: Attach kit compose.yml to release
-
-# Fires whenever a GitHub Release is created (manually via UI or via `gh release create`).
-# Uploads server/compose.yml as a release asset so it's downloadable via the
-# stable URL: https://github.com/HailingFrequency/hailfreq/releases/latest/download/compose.yml
+name: Attach Compose to published server kits
 
 on:
   release:
-    types: [created, published]
+    types: [published]
 
 # Deny all by default; the job below elevates to contents:write only for itself.
 permissions: {}
 
 jobs:
   attach-compose:
+    if: startsWith(github.event.release.tag_name, 'kit-v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -28,4 +25,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release upload --clobber -- "$RELEASE_TAG" server/compose.yml
+          gh release upload -- "$RELEASE_TAG" server/compose.yml

@@ -11,7 +11,7 @@ fi
 repo=$(git -C "$here" rev-parse --show-toplevel)
 rev=$(git -C "$repo" rev-parse --verify --end-of-options "${1:-HEAD}^{tree}")
 [[ $(uname -sm) == 'Linux x86_64' ]]
-for tool in bwrap kwin_wayland node npm unzip dbus-run-session dbus-uuidgen gnome-keyring-daemon; do command -v "$tool" >/dev/null; done
+for tool in bwrap busctl kwin_wayland node npm unzip dbus-run-session dbus-uuidgen gnome-keyring-daemon; do command -v "$tool" >/dev/null; done
 work=$(mktemp -d "${TMPDIR:-$HOME/.cache}/hailfreq-packaged.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 printf 'Testing %s\n' "$rev"

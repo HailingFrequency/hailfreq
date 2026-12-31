@@ -7,11 +7,14 @@ import {
 import {
   permissions,
   rights,
+  allowsPermission,
+  classificationIssue,
+  kindOf,
   canMove,
   canEdit,
   canAssign,
-  canGrant,
-  groupFor,
+  roleChangeConfirmed,
+  selfEdit,
   effective,
   fixed,
   type RoleState,
@@ -20,6 +23,13 @@ import {
   type Person,
   type Right,
 } from "../matrix/communityRoles";
+import {
+  Chip, display, mark, MemberPicks, MyRoles, assignmentSummary,
+  RoleClassification, RoleType, roleSummary, typeNames,
+} from "./RoleFields";
+import type { LayoutState } from "../matrix/layoutTypes";
+import { impact as assignmentImpact, MembershipImpact } from "./MembershipImpact";
+import { MemberDirectory } from "./MemberDirectory";
 import "./communityRoles.css";
 
 const colors = [
@@ -51,24 +61,24 @@ const labels: Record<string, string> = {
   update: "Role updated",
   delete: "Role deleted",
   set: "Assignment",
+  self: "Personal roles changed",
   invitation: "Invitation accepted",
 };
-type Page = "Roles" | "Members" | "History" | "Ownership";
-function display(r: Draft) {
-  return [r.icon, r.name].filter(Boolean).join(" ");
+export type RolePage = "Roles" | "My roles" | "Members" | "History" | "Ownership";
+type RoleAccess = Pick<RoleState, "actor" | "access" | "ownership" | "roleKinds" | "enrolled"> & {
+  initialized?: boolean;
+};
+export function rolePages(s: RoleAccess): RolePage[] {
+  const pages: RolePage[] = ["Roles"];
+  if (s.roleKinds && s.enrolled && s.initialized !== false) pages.push("My roles");
+  if (s.access.includes("directory")) pages.push("Members");
+  if (s.access.includes("audit")) pages.push("History");
+  if (s.ownership) pages.push("Ownership");
+  return pages;
 }
-function Chip({ role }: { role: Draft }) {
-  return (
-    <span className="rk-chip">
-      <i style={{ background: role.color }} />
-      <bdi>{display(role) || "New role"}</bdi>
-    </span>
-  );
-}
-function mark<T>(current: T[], item: T) {
-  return current.includes(item)
-    ? current.filter((t) => t !== item)
-    : [...current, item];
+export function roleLanding(s: RoleAccess, start?: RolePage): RolePage {
+  if (start && rolePages(s).includes(start)) return start;
+  return s.ownership?.pending?.recipient === s.actor ? "Ownership" : "Roles";
 }
 function Access({ list }: { list: Right[] }) {
   return (
@@ -269,8 +279,12 @@ export function OwnershipPanel({
 export function CommunityRoles({
   server,
   close,
+  start,
+  actor,
 }: {
+  actor: string;
   server: RegistrationServer;
+  start?: RolePage;
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -280,10 +294,18 @@ export function CommunityRoles({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [blocked, setBlocked] = useState(false);
-  const [page, setPage] = useState<Page>("Roles");
+  const [page, setPage] = useState<RolePage>("Roles");
   const [focused, setFocused] = useState("");
   const [draft, setDraft] = useState<Draft>();
   const [member, setMember] = useState<Person>();
+  const previewRequest = useRef<AbortController | null>(null);
+  const [preview, setPreview] = useState<{
+    server: RegistrationServer;
+    state: RoleState;
+    member: Person;
+    layout: LayoutState | null;
+  }>();
+  const [selfDraft, setSelfDraft] = useState<string[]>();
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [account, setAccount] = useState("");
@@ -291,8 +313,11 @@ export function CommunityRoles({
   const [discard, setDiscard] = useState(false);
   const dragging = useRef<number | null>(null);
   function clear() {
+    previewRequest.current?.abort();
+    setPreview(undefined);
     setDraft(undefined);
     setMember(undefined);
+    setSelfDraft(undefined);
     setConfirm(undefined);
     setDiscard(false);
     setAccount("");
@@ -304,7 +329,7 @@ export function CommunityRoles({
       setConfirm(undefined);
       return;
     }
-    if (draft || member || account) {
+    if (draft || member || selfDraft || account) {
       setDiscard(true);
       return;
     }
@@ -321,6 +346,7 @@ export function CommunityRoles({
   }, []);
   async function request(edit?: Edit) {
     if (gate.current || (edit && (!snapshot || blocked))) return;
+    if (edit?.op === "set" && !canConfirmAssignment(edit)) return;
     const ctl = new AbortController();
     gate.current = ctl;
     setBusy(true);
@@ -335,12 +361,18 @@ export function CommunityRoles({
           )
         : await registration(server, { action: "roleState" }, ctl.signal);
       if (ctl.signal.aborted) return;
+      if (next.actor !== actor)
+        throw new RegistrationError("Account changed. Reopen Community roles.", 403);
+      if (edit?.op === "add" && !next.members.some((m) => m.account === edit.account))
+        throw Error("Enrollment not confirmed. Refresh before retrying.");
       if (
         edit &&
         (next.actor !== snapshot!.actor ||
           next.revision !== snapshot!.revision + 1)
       )
         throw Error("Unexpected revision. Refresh to verify the change.");
+      if (edit && !roleChangeConfirmed(snapshot!, next, edit))
+        throw Error("Roles not confirmed. Refresh before retrying.");
       setSnapshot(next);
       setBlocked(false);
       clear();
@@ -348,11 +380,8 @@ export function CommunityRoles({
         setFocused(next.roles.find((r) => r.name === edit.role.name)?.id ?? "");
       }
       if (!edit) {
-        setPage(
-          next.ownership?.pending?.recipient === next.actor
-            ? "Ownership"
-            : "Roles",
-        );
+        const landing = snapshot && (page === "Members" || page === "My roles") ? page : start;
+        setPage(roleLanding(next, landing));
         setFocused("");
         setSearch("");
       }
@@ -373,6 +402,7 @@ export function CommunityRoles({
     } catch (e) {
       if (ctl.signal.aborted) return;
       setConfirm(undefined);
+      if (edit?.op === "set" && preview) setPreview({ ...preview, layout: null });
       const status = e instanceof RegistrationError ? e.status : null;
       if (!edit || status === 401 || status === 403) {
         clear();
@@ -394,22 +424,38 @@ export function CommunityRoles({
   useEffect(() => {
     void request();
     return () => {
+      previewRequest.current?.abort();
       gate.current?.abort();
       gate.current = null;
     };
-  }, [server]);
-  const s = snapshot;
+  }, [server, actor]);
+  const s = snapshot?.actor === actor ? snapshot : undefined;
+  // Some additive bridges already protect roles referenced by channel rules.
+  // Keep the roles-only editor for older servers with neither capability.
+  const needsImpact = s?.owner && (s.roleKinds || s.roles.some((r) => r.channelRules));
+  const delta = s && member && preview?.server === server && preview.state === s && preview.member === member
+    ? preview.layout && assignmentImpact(preview.layout, s, member.account, selected)
+    : undefined;
+  const channelPreview = s?.owner && (needsImpact
+    ? <MembershipImpact delta={delta} />
+    : <p>Channel preview unavailable. This server reports no roles used in channel rules.</p>);
+  function canConfirmAssignment(edit: Extract<Edit, { op: "set" }>) {
+    return !!s && member?.account === edit.account && selected === edit.roles && (!needsImpact || !!delta);
+  }
   const role = s?.roles.find((r) => r.id === focused) ?? s?.roles[0];
-  const editing = !!draft || !!member;
+  const previous = focused ? role : undefined;
+  const issue = draft && s ? classificationIssue(s, draft, previous) : "";
+  const reviewType = s?.roleKinds && s.owner && draft?.kind !== undefined;
+  const editing = !!draft || !!member || !!selfDraft;
   const frozen = busy || blocked || !!confirm || discard;
   function begin() {
     setError("");
     setMessage("");
     setAccount("");
   }
-  function reviewAccount(op: "initialize" | "add") {
+  function reviewAccount(op: "initialize" | "add", exact?: string) {
     if (!s) return;
-    const input = account.trim();
+    const input = exact ?? account.trim();
     const user = input.startsWith("@")
       ? input
       : `@${input}:${s.actor.slice(s.actor.indexOf(":") + 1)}`;
@@ -418,7 +464,7 @@ export function CommunityRoles({
       description:
         op === "initialize"
           ? "This sets the first owner with full control of community roles. It does not grant server administration. Verify the exact account before continuing."
-          : "This adds a local account to the directory. It does not invite anyone to a room.",
+          : "This adds a local account to the community. They can discover and join listed rooms where View allows it. No rooms are joined automatically.",
       label: op === "initialize" ? "Confirm owner" : "Confirm member",
       edit: { op, account: user },
     });
@@ -427,18 +473,43 @@ export function CommunityRoles({
     begin();
     setMember(m);
     setSelected([...m.roles]);
+    if (!s || !needsImpact) return;
+    const ctl = new AbortController();
+    previewRequest.current = ctl;
+    const finish = (layout: LayoutState | null) => {
+      if (!ctl.signal.aborted) setPreview({ server, state: s, member: m, layout });
+    };
+    registration(server, { action: "layoutState" }, ctl.signal).then(finish, () => finish(null));
   }
   function move(from: number, to: number) {
     if (!s || editing || frozen || !canMove(s, from, to)) return;
-    setFocused(s.roles[from].id);
-    void request({ op: "move", id: s.roles[from].id, index: to });
+    const moving = s.roles[from];
+    setFocused(moving.id);
+    const edit: Edit = { op: "move", id: moving.id, index: to };
+    if (s.roleKinds && moving.kind === "membership") {
+      setConfirm({
+        title: `Move ${moving.name} ${from < to ? "below" : "above"} ${s.roles[to].name}?`,
+        description: "Moving a level can change management precedence. The server will block changes that alter an existing channel minimum. Assignments stay the same.",
+        label: "Confirm move",
+        edit,
+      });
+    } else void request(edit);
   }
   function save() {
-    if (!draft || !s) return;
+    if (!draft || !s || issue || frozen) return;
     const body = { ...draft, name: draft.name.trim(), icon: draft.icon.trim() };
     const edit: Edit = focused
       ? { op: "update", id: focused, role: body }
       : { op: "create", role: body };
+    if (reviewType) {
+      setConfirm({
+        title: `${focused ? "Update" : "Create"} ${body.name}?`,
+        description: roleSummary(s, body, previous),
+        label: "Save role",
+        edit,
+      });
+      return;
+    }
     const count = s.members.filter((m) => m.roles.includes(focused)).length;
     if (
       focused &&
@@ -496,30 +567,6 @@ export function CommunityRoles({
       </form>
     );
   }
-  const groups = new Map<string, Person[]>();
-  if (s) {
-    for (const m of s.members) {
-      const assigned = s.roles.filter((r) => m.roles.includes(r.id));
-      if (
-        ![m.account, ...assigned.map((r) => r.name)]
-          .join(" ")
-          .toLowerCase()
-          .includes(search.trim().toLowerCase())
-      )
-        continue;
-      const label = m.owner ? "Community owner" : groupFor(s.roles, m.roles);
-      const rows = groups.get(label) ?? [];
-      rows.push(m);
-      groups.set(label, rows);
-    }
-  }
-  const groupNames = [
-    ...new Set([
-      "Community owner",
-      ...(s?.roles.filter((r) => r.separate).map((r) => r.name) ?? []),
-      "Members",
-    ]),
-  ];
   const actions = (
     <div className="rk-actions">
       <button
@@ -569,14 +616,7 @@ export function CommunityRoles({
       {s && (
         <div className="rk-strip">
           <nav aria-label="Community settings">
-            {(["Roles", "Members", "History", "Ownership"] as const)
-              .filter(
-                (p) =>
-                  p === "Roles" ||
-                  (p === "Members" && s.access.includes("directory")) ||
-                  (p === "History" && s.access.includes("audit")) ||
-                  (p === "Ownership" && !!s.ownership),
-              )
+            {rolePages(s)
               .map((p) => (
                 <button
                   disabled={editing || frozen || !!account}
@@ -630,6 +670,7 @@ export function CommunityRoles({
         <div className="rk-prompt">
           <h3>{confirm.title}</h3>
           <p>{confirm.description}</p>
+          {confirm.edit.op === "set" && channelPreview}
           <div className="rk-actions">
             <button
               autoFocus
@@ -645,7 +686,7 @@ export function CommunityRoles({
                   ? "rk-danger"
                   : "rk-primary"
               }
-              disabled={busy}
+              disabled={busy || (confirm.edit.op === "set" && !canConfirmAssignment(confirm.edit))}
               onClick={() => void request(confirm.edit)}
             >
               {confirm.label}
@@ -661,8 +702,9 @@ export function CommunityRoles({
                 <small>FIRST SETUP</small>
                 <h3>Choose a community owner</h3>
                 <p>
-                  The owner controls role order and delegated permissions. Room
-                  membership, account approval and operational command stay
+                  The owner manages roles and channels. Once confirmed, the
+                  owner can choose Import from Discord under Server settings → Channels.
+                  Room membership, account approval and operation command stay
                   separate.
                 </p>
                 {s.canSetup ? (
@@ -673,6 +715,23 @@ export function CommunityRoles({
                   <p>A server administrator needs to select the owner first.</p>
                 )}
               </section>
+            ) : page === "My roles" ? (
+              <MyRoles
+                state={s}
+                draft={selfDraft}
+                disabled={frozen}
+                change={(ids) => {
+                  begin();
+                  setSelfDraft(selfEdit(s, ids)?.roles);
+                }}
+                cancel={clear}
+                review={(edit, summary) => setConfirm({
+                  title: "Update my roles?",
+                  description: `${summary}. All other roles stay the same.`,
+                  label: "Confirm changes",
+                  edit,
+                })}
+              />
             ) : page === "Ownership" ? (
               <OwnershipPanel
                 key={s.revision}
@@ -743,7 +802,12 @@ export function CommunityRoles({
                         }}
                       >
                         <i style={{ background: r.color }} />
-                        <bdi>{display(r)}</bdi>
+                        <span>
+                          <bdi>{display(r)}</bdi>
+                          {s.roleKinds && !fixed(r) && (
+                            <small>{typeNames[kindOf(r)]}{r.selfAssignable && " · My roles"}</small>
+                          )}
+                        </span>
                       </button>
                       {canEdit(s, r) && (
                         <>
@@ -778,6 +842,14 @@ export function CommunityRoles({
                           <h3>{focused ? "Edit role" : "New role"}</h3>
                           <Chip role={draft} />
                         </div>
+                        {s.owner && s.roleKinds && (
+                          <RoleClassification
+                            draft={draft}
+                            change={setDraft}
+                            previous={previous}
+                            issue={issue}
+                          />
+                        )}
                         <div className="rk-inputs">
                           <label>
                             Role name
@@ -842,10 +914,14 @@ export function CommunityRoles({
                             organization creation.
                           </p>
                         )}
-                        {s.owner ? (
+                        {s.owner && (draft.selfAssignable || (draft.kind === "vanity" && !draft.permissions.length)) ? (
+                          <p>This role cannot grant permissions.</p>
+                        ) : s.owner ? (
                           <div className="rk-perms">
                             {rights
-                              .filter((p) => s.access.includes(p))
+                              .filter((p) => s.access.includes(p) && (
+                                draft.permissions.includes(p) || allowsPermission(kindOf(draft), p)
+                              ))
                               .map((p) => (
                                 <label key={p} className="rk-permission">
                                   <input
@@ -857,8 +933,7 @@ export function CommunityRoles({
                                         draft.permissions.includes("assign"))
                                     }
                                     disabled={
-                                      p === "directory" &&
-                                      draft.permissions.includes("assign")
+                                      p === "directory" && draft.permissions.includes("assign")
                                     }
                                     onChange={() =>
                                       setDraft({
@@ -882,10 +957,10 @@ export function CommunityRoles({
                         {actions}
                         <button
                           className="rk-primary"
-                          disabled={frozen || !draft.name.trim()}
+                          disabled={frozen || !!issue || !draft.name.trim()}
                           onClick={save}
                         >
-                          Save role
+                          {reviewType ? "Review role" : "Save role"}
                         </button>
                       </div>
                     </>
@@ -914,6 +989,10 @@ export function CommunityRoles({
                                 separate,
                                 icon,
                                 permissions,
+                                ...(s.roleKinds && role.kind !== undefined && { kind: role.kind }),
+                                ...(s.roleKinds && role.selfAssignable !== undefined && {
+                                  selfAssignable: role.selfAssignable,
+                                }),
                               });
                             }}
                           >
@@ -930,6 +1009,7 @@ export function CommunityRoles({
                             ? "Listed separately in Members."
                             : "Listed under the member’s highest separately displayed role."}
                       </p>
+                      {s.roleKinds && !fixed(role) && <RoleType role={role} />}
                       {role.channelRules && (
                         <p>
                           This role has channel rules. Only the owner can edit
@@ -1010,38 +1090,31 @@ export function CommunityRoles({
               </div>
             ) : page === "Members" ? (
               member ? (
-                <section className="rk-wide rk-stack">
+                <section className="rk-wide rk-stack rk-assignment">
                   <h3>
                     Roles for <bdi>{member.account}</bdi>
                   </h3>
                   <p>
-                    Permissions combine. Only the owner can grant a role with
-                    administrative rights.
+                    {s.roleKinds
+                      ? "Only the owner can assign classified roles. Permissions combine across assigned roles, not across levels. Badges are display only."
+                      : "Permissions combine. Only the owner can grant a role with administrative rights."}
                   </p>
-                  <div className="rk-picks">
-                    {s.roles.map((r) => (
-                      <label key={r.id}>
-                        <input
-                          type="checkbox"
-                          aria-label={r.name}
-                          checked={
-                            selected.includes(r.id) || r.id === "@everyone"
-                          }
-                          disabled={frozen || !canGrant(s, r)}
-                          onChange={() => setSelected(mark(selected, r.id))}
-                        />
-                        <Chip role={r} />
-                      </label>
-                    ))}
-                  </div>
+                  <MemberPicks
+                    state={s}
+                    selected={selected}
+                    change={setSelected}
+                    disabled={frozen}
+                  />
+                  {channelPreview}
                   <h4>Resulting permissions</h4>
                   <Access list={effective(s.roles, selected)} />
-                  <div className="rk-actions">
+                  <div className="rk-actions rk-bottom">
                     {actions}
                     <button
                       className="rk-primary"
                       disabled={
                         frozen ||
+                        (needsImpact && !delta) ||
                         s.roles.every(
                           (r) =>
                             selected.includes(r.id) ===
@@ -1051,25 +1124,7 @@ export function CommunityRoles({
                       onClick={() =>
                         setConfirm({
                           title: `Update ${member.account}?`,
-                          description: s.roles
-                            .filter(
-                              (r) =>
-                                selected.includes(r.id) !==
-                                member.roles.includes(r.id),
-                            )
-                            .map(
-                              (r) =>
-                                `${selected.includes(r.id) ? "Add" : "Remove"} ${r.name}${
-                                  r.permissions.length
-                                    ? " (" +
-                                      effective(s.roles, [r.id])
-                                        .map((p) => permissions[p][0])
-                                        .join(", ") +
-                                      ")"
-                                    : ""
-                                }`,
-                            )
-                            .join(" · "),
+                          description: assignmentSummary(s, member.roles, selected),
                           label: "Confirm changes",
                           edit: {
                             op: "set",
@@ -1084,62 +1139,21 @@ export function CommunityRoles({
                   </div>
                 </section>
               ) : (
-                <section className="rk-wide rk-stack">
-                  <div className="rk-sub">
-                    <h3>Member directory</h3>
-                    <input
-                      aria-label="Search members"
-                      placeholder="Find a name or role"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  </div>
-                  {s.owner && (
-                    <fieldset disabled={busy}>{accountEntry("add")}</fieldset>
-                  )}
-                  {!groups.size && <p>No matching members.</p>}
-                  {groupNames
-                    .filter((label) => groups.has(label))
-                    .map((label) => (
-                      <section key={label}>
-                        <h4>
-                          {label} · {groups.get(label)!.length}
-                        </h4>
-                        {groups.get(label)!.map((m) => (
-                          <div key={m.account} className="rk-person">
-                            <div>
-                              <strong>
-                                <bdi>{m.account}</bdi>
-                              </strong>
-                              <div className="rk-actions">
-                                {s.roles
-                                  .filter((r) => m.roles.includes(r.id))
-                                  .map((r) => (
-                                    <Chip key={r.id} role={r} />
-                                  ))}
-                                {!m.roles.length && !m.owner && (
-                                  <small>@everyone</small>
-                                )}
-                              </div>
-                            </div>
-                            {canAssign(s, m) ? (
-                              <button
-                                disabled={frozen || !!account}
-                                aria-label={`Edit roles for ${m.account}`}
-                                onClick={() => choose(m)}
-                              >
-                                Edit roles
-                              </button>
-                            ) : (
-                              <small>
-                                {m.account === s.actor ? "You" : "Protected"}
-                              </small>
-                            )}
-                          </div>
-                        ))}
-                      </section>
-                    ))}
-                </section>
+                <MemberDirectory
+                  server={server}
+                  state={s}
+                  search={search}
+                  filter={setSearch}
+                  disabled={frozen || !!account}
+                  edit={choose}
+                  add={(id) => reviewAccount("add", id)}
+                  hasDraft={!!account}
+                  manual={
+                    <fieldset disabled={busy}>
+                      {accountEntry("add")}
+                    </fieldset>
+                  }
+                />
               )
             ) : (
               <section className="rk-wide rk-stack">

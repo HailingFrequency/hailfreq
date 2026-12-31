@@ -1,17 +1,7 @@
-name: Release client (build + SLSA provenance)
+name: Build desktop and prepare release draft
 
-# Builds the desktop client on native runners (Linux AppImage, Windows NSIS),
-# generates keyless SLSA build provenance for each binary via GitHub OIDC +
-# Sigstore (no signing key to manage), and attaches the binaries + their
-# provenance bundles to the GitHub Release for the tag.
-#
-# This makes releases reproducible in CI (no more hand-built local uploads) and
-# satisfies the OpenSSF Scorecard "Signed-Releases" check: each asset ships with
-# a `*.intoto.jsonl` provenance attestation, verifiable with `gh attestation verify`.
-#
-# Trigger: pushing a `v*` tag (e.g. `gh release create v0.3.1` pushes the tag).
-# `workflow_dispatch` allows a manual test build that does NOT publish (no tag).
-
+# Manual runs only build and attest, even if the selected ref is a tag.
+# A matching v* tag creates a draft. Publishing is a separate maintainer action.
 on:
   push:
     tags:
@@ -22,7 +12,37 @@ on:
 permissions: {}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.policy.outputs.version }}
+      channel: ${{ steps.policy.outputs.channel }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        working-directory: client
+        run: npm ci --ignore-scripts
+
+      - name: Check release policy and version
+        id: policy
+        run: |
+          node --test client/scripts/release-policy.test.cjs
+          node client/scripts/release-plan.cjs
+
   build:
+    needs: plan
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -31,11 +51,11 @@ jobs:
           - os: ubuntu-latest
             target: linux
             dist_script: dist:linux
-            glob: release/*.AppImage
+            suffix: x86_64.AppImage
           - os: windows-latest
             target: windows
             dist_script: dist:windows
-            glob: release/*.exe
+            suffix: x64.exe
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -61,6 +81,10 @@ jobs:
         working-directory: client
         run: npm run build
 
+      - name: Pin sandboxed AppImage launcher
+        if: matrix.target == 'linux'
+        run: node client/scripts/prepare-appimage.cjs
+
       - name: Package (${{ matrix.target }})
         working-directory: client
         run: npm run ${{ matrix.dist_script }}
@@ -68,11 +92,16 @@ jobs:
       - name: Locate built artifact
         id: artifact
         shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          SUFFIX: ${{ matrix.suffix }}
         run: |
-          f=$(ls client/${{ matrix.glob }} | head -1)
-          if [ -z "$f" ]; then echo "No artifact matched client/${{ matrix.glob }}" >&2; exit 1; fi
+          set -euo pipefail
+          name="Hailfreq-$VERSION-$SUFFIX"
+          f="client/release/$name"
+          [[ -f "$f" && -s "$f" && ! -L "$f" ]]
           echo "path=$f" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "$f")" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Generate build provenance
         id: attest
@@ -99,14 +128,12 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Attach to GitHub Release
-    needs: build
-    # Only publish for real tag pushes; a manual workflow_dispatch just produces
-    # the build artifacts above (useful for testing the pipeline).
-    if: startsWith(github.ref, 'refs/tags/')
+    name: Create desktop draft only
+    needs: [plan, build]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create/update the release and upload assets
+      contents: write
     steps:
       - name: Download build outputs
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -115,18 +142,34 @@ jobs:
           pattern: release-*
           merge-multiple: true
 
-      - name: Upload assets to release ${{ github.ref_name }}
+      - name: Stage exact binaries, provenance and checksums without replacing existing releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+        working-directory: dist-artifacts
         shell: bash
         run: |
-          # Idempotent: create the release if a tag was pushed without one yet,
-          # then attach the binaries and their provenance bundles.
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" \
-              --title "$GITHUB_REF_NAME" \
-              --generate-notes \
-              --verify-tag
+          set -euo pipefail
+          [[ $GITHUB_REF_NAME == "v$VERSION" ]]
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
+          flags=(--verify-tag --draft --generate-notes)
+          if [[ $VERSION == *-* ]]; then
+            [[ $CHANNEL == preview ]]
+            flags+=(--prerelease --latest=false)
+          else
+            [[ $CHANNEL == stable ]]
           fi
-          gh release upload "$GITHUB_REF_NAME" dist-artifacts/* --clobber
+          linux="Hailfreq-$VERSION-x86_64.AppImage"
+          windows="Hailfreq-$VERSION-x64.exe"
+          assets=("$linux" "$linux.intoto.jsonl" "$windows" "$windows.intoto.jsonl")
+          for file in "${assets[@]}"; do
+            [[ -s $file && -f $file && ! -L $file ]]
+          done
+          [[ ! -e SHA256SUMS.txt && ! -L SHA256SUMS.txt ]]
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          sha256sum --strict -c SHA256SUMS.txt
+          tag_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)
+          [[ $tag_sha == "$GITHUB_SHA" ]]
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" --title "$GITHUB_REF_NAME" "${assets[@]}" SHA256SUMS.txt

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "Signal Violet",
+  "colors": {
+    "frame": "#100E1B",
+    "bg": "#191625",
+    "panel": "#211D33",
+    "field": "#302942",
+    "line": "#675A87",
+    "text": "#FFF7FF",
+    "sub": "#DFD1F8",
+    "accent": "#D4B7FF",
+    "soft": "#45325F",
+    "ink": "#1D102C"
+  },
+  "font": "sans",
+  "radius": 8
+}

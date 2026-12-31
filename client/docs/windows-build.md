@@ -1,49 +1,24 @@
 # Building the Windows installer
 
-## Native (recommended)
+Use Windows x64 with Node.js 22.x (at least 22.12.0) and npm. From the repository root in PowerShell or Command Prompt, with `HAILFREQ_TEST` unset:
 
-On a Windows machine with Node.js 22.12+:
-
-```cmd
-git clone https://github.com/HailingFrequency/hailfreq.git
-cd hailfreq\client
+```powershell
+cd client
 npm ci --ignore-scripts
 npm run build
 npm run dist:windows
 ```
 
-Output: `release\Hailfreq-<version>-x64.exe`
+Look for `release\Hailfreq-<version>-x64.exe`. The NSIS installer defaults to a per-user install and lets you choose the installation directory. The [packaging settings](../electron-builder.yml) control the filename and installer options.
 
-## Cross-compile from Linux
+After packaging, the build checks the x64 application and installer version resources against `package.json`. The file version includes the preview suffix. Windows can also display numeric version fields without that suffix. A stale executable or installer fails the build; renaming the file is not a fix. Keep the complete `win-unpacked` folder for a standalone test. The installer is a different artifact.
 
-Requires `wine` (best effort — some electron-builder features may not work). Install on Fedora/Nobara:
+## If the Windows helper download fails
 
-```bash
-sudo dnf install wine
-```
+[prepare-native.mjs](../scripts/prepare-native.mjs) downloads the `active-win` 8.2.0 binding. If you already have `napi-6-win32-unknown-x64.tar.gz` from that release, set `HAILFREQ_ACTIVE_WIN_ARCHIVE` to its local path and retry `npm run dist:windows`. The script verifies the SHA-256 hashes of both the archive and the extracted binding. Stop on a mismatch. Other packaging steps may still need network access.
 
-On Debian/Ubuntu:
+## Testing and signing
 
-```bash
-sudo apt-get install wine
-```
+The [release workflow](../../.github/workflows/release-client.yml) uses a native Windows runner. Cross-building from Linux with Wine is best effort. Check installation and launch on Windows before reporting them as tested.
 
-Then:
-
-```bash
-npm run dist:windows
-```
-
-If you hit `Error: Cannot find module 'app-builder-bin/win/x64/app-builder.exe'` or similar, the cross-build environment isn't fully set up. Native Windows build is more reliable.
-
-## Code signing
-
-To sign, set environment variables before the build:
-
-```bash
-export CSC_LINK=/path/to/certificate.pfx
-export CSC_KEY_PASSWORD='your password'
-npm run dist:windows
-```
-
-See electron-builder code-signing docs: https://www.electron.build/code-signing
+You don't need signing credentials to contribute. Keep certificates and passwords out of the checkout, shell history and logs. [Build provenance](build.md#verifying-build-provenance) and Windows code signing are separate checks.

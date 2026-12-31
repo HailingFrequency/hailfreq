@@ -13,18 +13,29 @@ export async function devicePrefix(creds: Credentials): Promise<string> {
   );
 }
 
-// The Rust SDK must never have two writers to the same database, even across windows.
-export function claimDevice(prefix: string): Promise<() => void> {
-  return new Promise((resolve, reject) => {
-    navigator.locks
-      .request(prefix, { ifAvailable: true }, (lock) => {
-        if (!lock) throw Error("Matrix device already open.");
-        return new Promise<void>((release) => resolve(release));
-      })
-      .catch(reject);
-  });
-}
 export class DeviceError extends Error {}
+export class DeviceBusyError extends DeviceError {
+  constructor() {
+    super("This device is still in use. Check the Hailfreq tray icon for an open window. If another copy is closing, wait a moment and retry.");
+  }
+}
+
+// The Rust SDK must never have two writers to the same database, even across windows.
+export async function claimDevice(prefix: string): Promise<() => void> {
+  // A closing renderer may still own the lock briefly. Retry only an explicit
+  // busy response, never queue a late acquisition or take over another writer.
+  for (let attempt = 0; attempt <= 10; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 100));
+    const release = await new Promise<(() => void) | null>((resolve, reject) => {
+      navigator.locks.request(prefix, { ifAvailable: true }, lock => {
+        if (!lock) return resolve(null);
+        return new Promise<void>(unlock => resolve(unlock));
+      }).catch(reject);
+    });
+    if (release) return release;
+  }
+  throw new DeviceBusyError();
+}
 
 export async function validateDevice(record: StoredCredentials) {
   if (record.setupPending)

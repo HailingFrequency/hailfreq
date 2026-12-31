@@ -1,4 +1,5 @@
 import { fixed, rights } from "./communityRoles";
+import { layoutIdentity as folded } from "./layoutIdentity";
 import { channelRights, type Category, type ChannelRight, type Layout, type LayoutPreview, type LayoutRole, type Rules } from "./layoutTypes";
 
 /** Return a token only. The caller constructs its own fixed-origin API URL. */
@@ -48,7 +49,6 @@ function flags(value: unknown, warnings: Set<string>) {
 }
 const reserved = ["Member", "Guest", "Recruit", "@everyone", "owner", "server owner",
   "community owner", "server administrator", "members", "unranked"];
-const folded = (name: string) => name.normalize("NFKC").trim().toUpperCase().toLowerCase();
 function roleNames(warnings: Set<string>) {
   const taken = new Set(reserved.map(folded));
   return (value: unknown) => {
@@ -260,6 +260,8 @@ function portable(data: Row, live: boolean): LayoutPreview {
   const subjects = new Map([["@everyone", "@everyone"]]);
   for (const role of rows(data.roles)) {
     fields(role, ["id", "name", "color", "icon", "separate", "permissions"]);
+    check((role.kind === undefined || role.kind === "legacy") && !role.selfAssignable,
+      "Layout v1 cannot preserve role kinds or channel requirements. No backup was created.");
     const key = identifier(role.id, "r", roleIds);
     if (live && fixed(role as LayoutRole)) continue;
     check(roles.length < 64, "At most 64 custom roles.");
@@ -275,6 +277,7 @@ function portable(data: Row, live: boolean): LayoutPreview {
   function rules(value: unknown): Rules {
     const result: Rules = {};
     for (const [key, entry] of Object.entries(row(value))) {
+      check(!key.startsWith("!"), "Layout v1 cannot transfer channel requirements safely.");
       const subject = subjects.get(key);
       check(subject, "Cannot transfer member, fixed starter or unknown role overrides. Review these rules first.");
       const changes: Rules[string] = {};

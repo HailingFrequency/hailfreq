@@ -1,68 +1,74 @@
 # Changelog
 
-All notable changes to Hailfreq are recorded here.
+Hailing Frequency has two release lines. [Desktop downloads](https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.0) use `v` tags. [Server kits](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1) use `kit-v` tags. You can find all published files on the [Releases page](https://github.com/HailingFrequency/hailfreq/releases).
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## Unreleased
 
-Note: client and server kit version independently. Kit releases use the `kit-vX.Y.Z` tag prefix.
+### Desktop v0.4.0-alpha.3 candidate
 
-## [0.3.1] - 2026-06-22
+- Preview the lowercase login ID and display name before requesting an account. Previously issued IDs and saved requests are unchanged.
+- [Preview channel listings](docs/community/README.md#welcome-members-without-a-five-room-limit) as a newcomer or a role, draft eligible channels in one category, and review before publishing. A community invitation can lead to more than five channels without sending a batch of room invitations.
+- See joined, pending and unconfirmed invitations separately. A cooldown shows the time remaining. Stopping and restarting an invitation batch respects the server's retry time, even if the original request returns late.
+- Under **Role assignments**, identify members without a channel role and review which rooms a proposed change would affect. Starter labels still confer no private access.
+- The owner's idle Lounge can prepare encrypted voice on a verified new join. Voice errors distinguish pending invitations, membership, access policy, encryption and connection problems. Manual setup remains available.
+- Fixed a volume problem when a higher-priority call disconnected mid-sentence. The other calls now recover without waiting for someone else to speak.
+- If the client can't apply a new encryption key, it leaves the affected call instead of continuing with the old key.
 
-Major feature release: text + voice channels, Discord-style participant display, settings, in-app password change, and security dependency updates.
+### Desktop v0.4.0-alpha.2 candidate
 
-### Added
+- [Voice & Audio](docs/ALPHA.md#set-up-voice) adds hold, toggle, voice activation and open mic to the Lounge. Set a default shortcut, override a room, or enable background shortcuts for this session. New Talk rooms start muted. First-run setup now saves the selected mode and key.
+- Test the processed microphone locally, compare Standard with Enhanced (RNNoise), and set echo cancellation and automatic gain separately. Ship radio keeps its own radio shortcuts.
 
-- **Text + voice channels per net** — nets now create a `#general` text channel and a `voice` channel on formation; channels render in the Lounge sidebar just like Discord
-- **Discord-style participant sidebar** — connected users appear as sub-rows under the voice channel node with speaking indicators (🎤 green when active)
-- **Operations mode** — full PLANNING → ACTIVE → COMPLETED → ARCHIVED lifecycle; `⚡` tab opens an operations sidebar with roster, auto-placement on activation, and `+ New Operation` quick-action
-- **VoiceChannelView** — dedicated focused view for a voice channel (PTT button, monitor toggle, MicLevelBar, per-speaker list)
-- **RosterPanel** — right-side member list with live speaking indicators (polls every 250 ms)
-- **+ Channel button** — create additional text channels under any net from the sidebar
-- **Settings menu** — unified `⚙` panel with audio device picker (mic/speaker), live MicLevelBar, test tone, PTT focus toggle; persists and applies immediately
-- **Star Citizen section in Settings** — single home for `Game.log` path with Browse/Auto-detect/Clear; live Ship Link status line
-- **In-app change password** — per-server right-click → "Change password…" modal (local accounts only; hidden for CitizenID)
-- **CI: SLSA provenance** — every release binary now ships with a keyless `*.intoto.jsonl` attestation verifiable with `gh attestation verify`
-- **CI: PR lint + unit tests** — lint and 362-test suite run on every PR to master
+- New managed voice rooms prepare encryption when created. Existing rooms and people joining later still have separate setup checks. A transmission meter now distinguishes microphone signal from outgoing packet activity.
+- Resize the Lounge, respond to private message requests and return to an existing session from the tray. Customize the client in [Theme Studio](docs/community/themes/README.md). Saved red palette preferences carry over as Carbon red.
+- On the matching bridge, [set up a community](docs/community/README.md), review membership changes, and choose which eligible channels appear in the sidebar. Check the [server compatibility and recovery instructions](server/bridge/README.md) before using the new role format. The original server kit does not include these controls.
 
-### Changed
+### Lounge and community management
 
-- Net creation now makes a Matrix Space with `#general` text + `voice` child channels (old nets use a backwards-compat `#voice` fallback)
-- Mode tabs 🏠 / ⚡ separate Lounge and Operations views; `LoungeSidebar` and `OperationsSidebar` replace the old flat channel list
-- MainPanel toggles between text channel view and voice channel view per selection
+These candidates include the desktop development changes listed under 0.3.1 in June. There was no desktop v0.3.1 download. Use the [alpha checklist](docs/ALPHA.md) for the Lounge and the [original desktop guide](docs/GETTING_STARTED.md) for v0.3.0.
 
-### Security / Fixes
+- Read and search loaded messages in a text room while staying on a voice call. Choose **Talk** for your microphone destination and **Listen** for other rooms. A new Talk selection starts muted.
+- Set up a shared General area, invite people to specific rooms and refresh voice access after they join. [First login and invitations](client/radio/matrix/README.md#first-login-in-the-lounge)
+- Choose audio devices, test your sound, configure Star Citizen log monitoring and change a local account password in the app.
+- On a matching development server, review account requests and community invitations, assign roles and manage channel permissions. Owners can preview supported roles and channels from a Discord server template before creating private rooms. The import does not move accounts or message history. [Server requirements](server/bridge/README.md)
 
-- **matrix-js-sdk 38 → 41** — pulls in `matrix-sdk-crypto-wasm v18.3.1` security update
-- **react 18 → 19** — latest stable React
-- **fix: CWE-134** — replaced `console.error(formatString, ...args)` calls with separate argument form to eliminate format-string injection risk
-- **fix: esbuild** — pinned `esbuild ≥ 0.25.0` to clear dev-server SSRF advisory (not shipped in production builds)
-- **LiveKit server v1.7 → v1.12.0** (server-side; client AppImage unaffected)
+### Operations and ship radio
 
-### Dependency bumps
+- Schedule an operation, collect availability, offer a ship from a personal hangar and assign crew to seats. Save a fleet layout to reuse at the next event.
+- Give each crew a separate encrypted intercom and choose who can hear orders. Check the assignment and join muted before enabling the microphone. [Try a small operation](client/radio/matrix/README.md#try-a-small-operation)
+- Set separate push-to-talk shortcuts for crew and orders, adjust the mix and enable an optional radio overlay. The desktop can restore an encrypted session after restart. Rejoining a station is still an explicit step.
+- Try the [Linux radio test bench](client/radio/README.md) with synthetic audio or an optional phone station. This experiment runs separately from the desktop app.
 
-- vitest 2 → 4, electron-builder 25 → 26, GitHub Actions tooling (checkout, setup-node, upload/download-artifact, attest-build-provenance)
+### Server and development changes
 
-[0.3.1]: https://github.com/HailingFrequency/hailfreq/releases/tag/v0.3.1
+- The development [authorization service](server/livekit-auth/README.md) checks membership and permissions when issuing voice access and periodically rechecks active sessions. Removal is not instantaneous. Ship radio requires the matching development client and service.
+- The server source updates LiveKit to 1.12.0. The desktop source updates the Matrix SDK, React, Electron tooling and test dependencies. These changes don't update existing downloads or running servers.
+- Added tests for invitations, imports, registration and permissions, plus [packaged desktop checks](client/radio/packaged/README.md) for login, restart and encrypted voice. Pull requests to `master` run type checks and unit tests.
+- Added build provenance steps to the desktop release workflow. Check the assets for the specific release you're installing; this change does not sign older installers.
+
+[Changes since desktop v0.3.0](https://github.com/HailingFrequency/hailfreq/compare/v0.3.0...master) · [Changes since server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/compare/kit-v0.3.1...master)
+
+## Release history
+
+These entries describe each version at the time it shipped. For a new installation, use the [desktop guide](docs/GETTING_STARTED.md) or the [server guide](server/README.md). Earlier notes use the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format and [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [kit-0.3.1] - 2026-05-30
 
-Security-hardening + portability patch for the kit (internal security review). **Fixes a critical deploy bug (C2)** and makes the kit actually deployable on podman/podman-compose. Operators on kit-0.3.0 should redeploy from this kit.
+The kit fixes a startup problem with LiveKit and coturn credentials (C2). If you're moving from kit v0.3.0, read the [update and rollback guide](server/docs/update.md) before replacing any files.
 
-### Packaging — now multi-file (podman-compatible)
+### Packaging and a missing file
 
-kit-0.3.0 delivered all config via Compose `configs:` with inline `content:` — a **docker-compose-only** feature. **podman-compose does not materialize it**, so a fresh deploy on podman never started (every service was missing its config). The kit now ships config as **real files** (`Caddyfile`, `synapse/`, `livekit/`, `coturn/`, `postgres/`) bind-mounted via `volumes:`, which works on both docker compose and podman-compose.
+The kit switched from inline Compose configuration to files mounted from the installation directory for compatibility with `podman-compose`. The archive includes `compose.yml`, service scripts and templates, but **omits the required `Caddyfile`**. [Supply and validate it](server/docs/deployment.md#supply-the-missing-caddyfile) before starting the kit.
 
-- **Distribution change:** the kit is no longer a single `compose.yml` — it's `compose.yml` + the config files. Deploy by extracting the release tarball (or `git clone`), creating `.env`, and `compose up -d`.
 - `bootstrap` now stays running + healthy and dependents use `service_healthy` (podman rejects `service_completed_successfully` on an Exited one-shot).
 - Generated secrets are `chmod 644` (coturn runs as `nobody`, synapse as uid 991 — couldn't read 600).
 - The synapse entrypoint chowns `/data` to uid 991 on first start (fresh rootless volumes are root-owned → `signing.key` write failed). Replaces the old `setup.sh` chown step.
-- Verified end-to-end via a full local `podman-compose` bring-up (bootstrap + postgres + synapse + livekit + coturn all healthy).
+- The original changelog reported a local `podman-compose` test of the backend services. That test did not establish that the published archive included everything needed for HTTPS.
 
 ### Security — server kit
 
 - **C2 (CRITICAL) — livekit & coturn started with empty secrets.** Their inline configs referenced `${LIVEKIT_API_KEY}` / `${TURN_SHARED_SECRET}`, which Compose interpolated from the *host env* — but those secrets live in the bootstrap-generated `hailfreq-secrets` volume, so on a fresh deploy they rendered empty (LiveKit signed against an empty key → all voice tokens rejected; coturn accepted any TURN credential). Both services now have a `sed`-based entrypoint that renders their config from `/run/secrets/` at start (mirroring Synapse); the secret vars are placeholder tokens so Compose leaves them untouched.
-- **H5 — Synapse admin API blocked at the edge.** Caddy now returns 403 for `/_synapse/admin/*` (operators use the container-internal `localhost:8008`; the admin API is never exposed publicly).
-- **L3 — federation endpoints not exposed.** Caddy returns 403 for `/_matrix/federation/*` (federation is disabled; avoids version/existence leak).
+- **H5 and L3 — proxy restrictions.** The original notes describe blocking the Synapse admin and federation endpoints. The proxy configuration is not in the archive. The [example configuration](server/docs/deployment.md#supply-the-missing-caddyfile) leaves those endpoints off the public routes.
 - **L2 — coturn `verbose` removed** (it logged per-session peer/client IPs — call metadata at odds with the privacy model).
 - **livekit-auth image hardened** (`docker.io/hailfreq/lk-auth:latest`): per-IP rate limiting on `/token` (20/min) and `/kick` (10/min), configurable CORS (`LK_AUTH_CORS_ORIGIN`), JWT TTL 6h → 1h, and Matrix-user-ID validation on `/kick`.
 
@@ -90,7 +96,7 @@ Turnkey single-file server kit. Operator now downloads one `compose.yml` and cre
 
 - **livekit-auth published to Docker Hub** as `docker.io/hailfreq/lk-auth:latest` alongside the GHCR `ghcr.io/hailingfrequency/livekit-auth:latest`. Both registries receive the same image (identical config SHA) on every push.
 - **`compose.yml` defaults the livekit-auth image to Docker Hub** (`docker.io/hailfreq/lk-auth:latest`). Override via `LIVEKIT_AUTH_IMAGE` env var to use GHCR or a local build.
-- **`compose.yml` attached as a release asset** via a new GitHub Actions workflow. Operators can deploy via `curl -L https://github.com/HailingFrequency/hailfreq/releases/latest/download/compose.yml`.
+- The release attached `compose.yml` as a single file. This older format was superseded by the full archive in kit v0.3.1.
 
 ### Server kit — removed (replaced by inline configs)
 
@@ -111,7 +117,7 @@ Turnkey single-file server kit. Operator now downloads one `compose.yml` and cre
 
 ### Migration
 
-Existing v0.2 deployments (including the running rpk.chat server) continue to operate. v0.3 is a **fresh-deploy** model — no automatic migration path. Operators with running v0.2 stacks should stay on v0.2 unless they redeploy from scratch.
+The v0.3.0 kit targeted fresh installations. It did not provide an automatic migration from v0.2.
 
 ### Known v0.3 limitations
 
@@ -167,7 +173,7 @@ First polish pass after initial deployment. Closes the gaps that prevented a fre
 
 ### Deployment milestone
 
-This is the version running at https://rpk.chat (delegated to https://server.rpk.chat), the first publicly accessible Hailfreq server.
+The first public Hailfreq server ran this version when it launched.
 
 [0.2.0]: https://github.com/HailingFrequency/hailfreq/releases/tag/v0.2.0
 
@@ -189,7 +195,7 @@ First public release. Ships the complete planned feature set for v1.5 from the H
 - Auto-resume on relaunch via `safeStorage`
 
 ### Added — Multi-server sidebar (Plan 3)
-- Discord-style multi-server sidebar; be in multiple guilds simultaneously
+- Multi-server sidebar for joining several communities at once
 - Per-server encryption isolation (each server has its own Recovery Key)
 - In-app unread badges from inactive servers
 - Per-server logout flow

@@ -83,7 +83,11 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         )
 
     async def get_room_state(self, room_id, query):
-        return {k: v for k, v in self.rooms.get(room_id, {}).items() if k in query}
+        return {
+            k: v
+            for k, v in self.rooms.get(room_id, {}).items()
+            if k in query or (k[0], None) in query
+        }
 
     async def save(self, status=200, revision=1):
         return await self.request(
@@ -123,11 +127,24 @@ class Policy(unittest.IsolatedAsyncioTestCase):
     async def test_authority_and_revision(self):
         self.assertEqual(
             await self.request(),
-            {"owner": True, "actor": OWNER, "revision": 1, "categories": []},
+            {
+                "owner": True,
+                "importRooms": True,
+                "channelAccess": {"published": [], "archived": []},
+                "actor": OWNER,
+                "revision": 1,
+                "categories": [],
+            },
         )
         self.assertEqual(
             await self.request(MEMBER),
-            {"owner": False, "actor": MEMBER, "revision": 1, "categories": []},
+            {
+                "owner": False,
+                "actor": MEMBER,
+                "revision": 1,
+                "categories": [],
+                "channelAccess": {"published": [], "archived": []},
+            },
         )
         await self.request(MEMBER, "layoutSave", 403, revision=1, categories=[])
         await self.request(
@@ -139,6 +156,96 @@ class Policy(unittest.IsolatedAsyncioTestCase):
             action="layoutSave", status=409, revision=True, categories=[]
         )
         await self.request(actor=MEMBER, subject=OWNER, status=400)
+
+    async def test_access_replaces_lists_separately_from_legacy_save(self):
+        empty = {"published": [], "archived": []}
+        self.assertEqual((await self.save())["channelAccess"], empty)
+        change = {"published": ["!net", "!chat:hf.test"], "archived": ["!call"]}
+        for actor, revision, status in [
+            (MEMBER, 2, 403),
+            (OWNER, 1, 409),
+            (OWNER, True, 400),
+        ]:
+            await self.request(
+                actor, "layoutAccess", status, revision=revision, **change
+            )
+        for fields in (
+            {"actorId": MEMBER},
+            {"published": ["!chat:hf.test"]},
+            {"published": ["!net", "!call"]},
+            {"published": ["!net", "!net"]},
+            {"published": ["!missing"]},
+            {"published": "!net"},
+            {"archived": [["!call"]]},
+            {"archived": ["!net"]},
+            {"archived": ["!call", "!call"]},
+            {"archived": ["!missing"]},
+        ):
+            await self.request(
+                OWNER, "layoutAccess", 400, revision=2, **{**change, **fields}
+            )
+        result = await self.request(action="layoutAccess", revision=2, **change)
+        self.assertEqual(result, await self.request())
+        self.assertEqual(result["revision"], 3)
+        self.assertEqual(result["channelAccess"], change)
+        self.assertEqual((await self.request(MEMBER))["channelAccess"], empty)
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT operation FROM hail_role_log WHERE revision=3"
+            ).fetchone(),
+            ("layoutAccess",),
+        )
+        await self.db(self.layout.initialize)
+        self.assertEqual((await self.save(revision=3))["channelAccess"], change)
+        restored = await self.request(
+            action="layoutAccess", revision=4, published=["!net"], archived=[]
+        )
+        self.assertEqual(
+            restored["channelAccess"], {"published": ["!net"], "archived": []}
+        )
+
+    async def test_directory_rechecks_private_binding_and_inviter_power(self):
+        await self.save()
+        await self.request(
+            action="layoutAccess", revision=2, published=["!net", "!call"], archived=[]
+        )
+        self.conn.execute("INSERT INTO hail_people VALUES (?)", (MEMBER,))
+        self.join("!net")
+        listing = [
+            {
+                "id": "!net",
+                "name": "Net",
+                "channels": [{"id": "!call", "name": "Call", "kind": "voice"}],
+            }
+        ]
+
+        async def directory():
+            return (await self.request(MEMBER, "layoutDirectory"))["categories"]
+
+        self.assertEqual(await directory(), listing)
+        for rid, key, value in (
+            ("!net", ("m.room.power_levels", ""), {"users": {OWNER: 49}}),
+            ("!net", ("m.space.child", "!call"), {"via": ["elsewhere"]}),
+            ("!net", ("m.room.member", OWNER), {"membership": "leave"}),
+            ("!call", ("m.room.encryption", ""), {}),
+            ("!call", ("m.room.join_rules", ""), {"join_rule": "public"}),
+            (
+                "!call",
+                ("m.room.power_levels", ""),
+                {"users": {OWNER: 50}, "invite": 51},
+            ),
+            ("!call", ("m.room.power_levels", ""), {"users": {OWNER: 50, MEMBER: 50}}),
+        ):
+            with self.subTest(rid=rid, key=key, value=value):
+                state = self.rooms[rid]
+                event = state[key]
+                state[key] = self.event(value)
+                self.assertNotIn("!call", str(await directory()))
+                await self.request(
+                    MEMBER, "layoutRequest", 403, revision=3, roomId="!call"
+                )
+                state[key] = event
+        self.assertEqual(await directory(), listing)
 
     async def test_binding_and_revision(self):
         saved = await self.save()
@@ -330,6 +437,170 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         )
         return await self.layout.check_event(self, event, self.rooms.get(room, {}))
 
+    async def test_independent_child_before_parent_eviction(self):
+        self.group["rules"] = {MEMBER: {"view": False}}
+        self.group["channels"][1].update(
+            synced=False, rules={MEMBER: {"view": True, "invite": True, "kick": True}}
+        )
+        await self.save()
+        # Only the legacy manual child is joined. The parent is not listed.
+        self.join("!call")
+        self.assertTrue((await self.inspect(MEMBER, "!call"))["rights"]["view"])
+        self.assertFalse((await self.inspect(MEMBER, "!net"))["rights"]["view"])
+        self.assertFalse(await self.allowed(OWNER, "m.room.encrypted"))
+        self.assertFalse(await self.allowed(MEMBER, "m.room.message"))
+        self.assertFalse(
+            await self.allowed(OWNER, "m.room.member", MEMBER, membership="invite")
+        )
+        self.assertFalse(
+            await self.allowed(MEMBER, "m.room.member", MEMBER, membership="join")
+        )
+        self.assertTrue(
+            await self.allowed(MEMBER, "m.room.member", MEMBER, membership="leave")
+        )
+        self.assertFalse(
+            (await self.request(MEMBER, "voiceAccess", roomId="!call"))["connect"]
+        )
+        kick = await self.request(
+            MEMBER, "voiceKick", roomId="!call", target="@peer:hf.test"
+        )
+        self.assertFalse(kick["allowed"])
+        self.assertEqual(
+            await self.db(self.layout.denied_members, "!call", [OWNER, MEMBER]),
+            [MEMBER],
+        )
+
+        # A manual child invitation needs View, not listing or a parent join.
+        self.group["rules"] = {MEMBER: {"send": False, "connect": False}}
+        await self.save(revision=2)
+        self.assertTrue(
+            await self.allowed(OWNER, "m.room.member", MEMBER, membership="invite")
+        )
+        self.assertTrue(
+            await self.allowed(MEMBER, "m.room.member", MEMBER, membership="join")
+        )
+        self.assertTrue(await self.allowed(MEMBER, "m.room.encrypted"))
+        self.assertTrue((await self.layout.voice_for(self, MEMBER, "!call"))["connect"])
+
+    async def test_archive_overrides_acl_before_eviction_including_owner_traffic(self):
+        call = self.group["channels"][1]
+        call.update(synced=False, rules={MEMBER: {"invite": True, "manage": True}})
+        self.join("!net")
+        self.join("!call")
+        await self.save()
+        state = await self.request(
+            action="layoutAccess", revision=2, published=[], archived=["!call"]
+        )
+        self.assertEqual(state["categories"], [self.group])
+        self.assertEqual((await self.request(MEMBER))["categories"][0]["channels"], [])
+        self.assertEqual(
+            await self.db(self.layout.denied_members, "!call", [OWNER, MEMBER]),
+            [MEMBER],
+        )
+        for actor in (OWNER, MEMBER):
+            self.assertFalse(
+                (await self.request(actor, "voiceAccess", roomId="!call"))["connect"]
+            )
+            for kind in (
+                "m.room.message",
+                "m.room.encrypted",
+                "m.reaction",
+                "example.custom",
+            ):
+                self.assertFalse(await self.allowed(actor, kind))
+            self.assertFalse(await self.allowed(actor, "m.room.topic", "", topic="no"))
+            self.assertFalse(
+                await self.allowed(actor, "m.room.member", MEMBER, membership="invite")
+            )
+            self.assertTrue(
+                await self.allowed(actor, "m.room.member", actor, membership="leave")
+            )
+        self.assertFalse(
+            await self.allowed(MEMBER, "m.room.member", MEMBER, membership="join")
+        )
+        for op in ("leave", "ban"):
+            self.assertTrue(
+                await self.allowed(OWNER, "m.room.member", MEMBER, membership=op)
+            )
+        restore = {
+            "action": "layoutAccess",
+            "revision": 3,
+            "published": [],
+            "archived": [],
+        }
+        for membership in ("join", "invite"):
+            self.join("!call", membership)
+            self.retry_evictions = False
+            await self.request(status=412, **restore)
+            self.assertTrue(self.retry_evictions)
+            self.assertEqual(await self.request(), state)
+            self.assertFalse(await self.allowed(OWNER, "m.room.message"))
+        self.join("!call", "leave")
+        room = self.rooms.pop("!call")
+        await self.request(status=412, **restore)  # Empty state proves nothing.
+        self.assertEqual(await self.request(), state)
+        self.rooms["!call"] = room
+        restored = await self.request(**restore)
+        self.assertEqual(restored["categories"], [self.group])
+        self.assertTrue(await self.allowed(MEMBER, "m.room.message"))
+
+    async def test_unlisting_only_withdraws_the_original_pending_request(self):
+        import hail_policy
+
+        await self.save()  # Unlisted; View remains allowed.
+        room = "!call"
+        key = (self.layout.MEMBER, MEMBER)
+        state = self.rooms[room]
+        original = self.event({"membership": "invite", self.layout.REQUESTED: True})
+        original.room_id, original.state_key, original.event_id = room, MEMBER, "$first"
+        attempts = []
+
+        async def withdraw(actor, target, rid, membership, content):
+            # Change state *inside* the write, after any preflight reads.
+            state[key] = replacement
+            allowed = await self.allowed(
+                actor, key[0], target, room=rid, **{**content, "membership": membership}
+            )
+            attempts.append((actor, target, rid, membership, allowed))
+            if not allowed:
+                raise PermissionError("state changed")
+            self.join(rid, membership)
+            return SimpleNamespace(event_id="$withdrawal")
+
+        self.update_room_membership = withdraw
+        for content in (
+            {"membership": "invite"},
+            {"membership": "join"},
+            {"membership": "invite", self.layout.REQUESTED: True},
+        ):
+            with self.subTest(content=content):
+                state[key] = original
+                replacement = self.event(content)
+                replacement.event_id = "$replacement"
+                with self.assertRaises(RuntimeError):
+                    await hail_policy.reconcile(self)
+                self.assertEqual(attempts[-1], (OWNER, MEMBER, room, "leave", False))
+                self.assertIs(state[key], replacement)
+                self.assertTrue(self.retry_evictions)
+                self.assertFalse(
+                    await self.db(
+                        self.layout.policy_eviction, room, MEMBER, "$withdrawal"
+                    )
+                )
+                if not self.layout.requested_invite(replacement):
+                    await hail_policy.reconcile(self)
+                    self.assertFalse(self.retry_evictions)
+                    self.assertIs(state[key], replacement)
+
+        state[key] = replacement = original
+        await hail_policy.reconcile(self)
+        self.assertEqual(attempts[-1], (OWNER, MEMBER, room, "leave", True))
+        self.assertEqual(state[key].content["membership"], "leave")
+        self.assertFalse(self.retry_evictions)
+        self.assertTrue(
+            await self.db(self.layout.policy_eviction, room, MEMBER, "$withdrawal")
+        )
+
     async def test_write_policy(self):
         self.group["rules"] = {MEMBER: {"send": False}}
         self.join("!call")
@@ -380,6 +651,36 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(await self.allowed(MEMBER, "m.room.message"))
 
+    async def test_startup_reconciles_old_parent_denials_without_a_request(self):
+        from unittest.mock import Mock
+
+        self.group["rules"] = {"@everyone": {"view": False}}
+        for child in self.group["channels"]:
+            child.update(synced=False, rules={MEMBER: {"view": True}})
+        await self.save()
+        # Stale join and manual invitation left by a previous bridge version.
+        self.join("!call")
+        self.join("!chat:hf.test", "invite")
+        api = Mock()
+        api._hs.config.registration.enable_registration = False
+        api.get_room_state = self.get_room_state
+
+        async def evict(actor, target, room, membership, content):
+            self.assertEqual((actor, target, membership), (OWNER, MEMBER, "leave"))
+            self.join(room, membership)
+            return SimpleNamespace(event_id="$leave")
+
+        api.update_room_membership = evict
+        service = Registration({"mode": "approval"}, api)
+        service.db = self.db
+        retry, _ = api.looping_background_call.call_args.args
+        await retry()
+        for room in ("!call", "!chat:hf.test"):
+            self.assertEqual(
+                self.rooms[room]["m.room.member", MEMBER].content["membership"], "leave"
+            )
+        self.assertFalse(service.retry_evictions)
+
     async def test_committed_finish_survives_failed_eviction(self):
         import json
         from io import BytesIO
@@ -419,9 +720,6 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(claim["state"], "approved")
         self.assertEqual(await self.db(ranks.assigned, account), set())
 
-        async def members(room, query):
-            return {k: v for k, v in self.rooms[room].items() if (k[0], None) in query}
-
         attempts = []
 
         async def evict(actor, target, room, membership, content):
@@ -430,7 +728,7 @@ class Policy(unittest.IsolatedAsyncioTestCase):
                 raise RuntimeError("temporary eviction failure")
             self.join(room, membership)
 
-        api.get_room_state = members
+        api.get_room_state = self.get_room_state
         api.update_room_membership = evict
         body = {
             "action": "finish",
@@ -522,6 +820,26 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse((await self.inspect(MEMBER))["rights"]["kick"])
         await self.save(400, revision=2)
+
+    async def test_handoff_checks_former_owner_still_in_independent_child(self):
+        import hail_policy
+
+        self.group["rules"] = {"@everyone": {"view": False}, MEMBER: {"view": True}}
+        self.group["channels"][1].update(synced=False)
+        await self.save()
+        self.conn.execute(
+            "INSERT INTO hail_owner_offer VALUES (1,?,?,?,?)", (OWNER, OWNER, MEMBER, 1)
+        )
+        for rid, state in self.rooms.items():
+            self.join(rid)
+            state["m.room.power_levels", ""].content["users"][MEMBER] = 50
+            if rid != "!call":
+                state["m.room.member", OWNER] = self.event({"membership": "leave"})
+        self.assertFalse(await hail_policy.handoff_ready(self, MEMBER))
+        self.rooms["!call"]["m.room.member", OWNER] = self.event(
+            {"membership": "leave"}
+        )
+        self.assertTrue(await hail_policy.handoff_ready(self, MEMBER))
 
     async def test_new_owner_can_restrict_existing_bindings(self):
         await self.save()

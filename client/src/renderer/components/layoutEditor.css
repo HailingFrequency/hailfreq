@@ -1,7 +1,7 @@
 .le-editor {
-  --le-line: #29394e;
-  --le-muted: #a4b5cd;
-  --le-accent: #79deff;
+  --le-line: var(--skin-line, #29394e);
+  --le-muted: var(--skin-sub, #a4b5cd);
+  --le-accent: var(--skin-accent, #79deff);
   color-scheme: dark;
   container-type: inline-size;
   display: flex;
@@ -12,8 +12,8 @@
   min-width: 0;
   overflow: auto;
   overflow-wrap: anywhere;
-  background: #101b2b;
-  color: #edf4ff;
+  background: var(--skin-panel, #101b2b);
+  color: var(--skin-text, #edf4ff);
   font:
     14px/1.48 Inter,
     system-ui,
@@ -62,9 +62,9 @@
 }
 .le-editor button,
 .le-editor select {
-  border: 1px solid #3a506b;
+  border: 1px solid var(--skin-line, #3a506b);
   border-radius: 7px;
-  background: #1a2a40;
+  background: var(--skin-field, #1a2a40);
   color: inherit;
   font: inherit;
   font-weight: 600;
@@ -75,12 +75,12 @@
   line-height: 1.25;
 }
 .le-editor select {
-  background: #0b1523;
+  background: var(--skin-bg, #0b1523);
   padding-inline: 8px;
 }
 .le-editor option,
 .le-editor optgroup {
-  color: #edf4ff;
+  color: var(--skin-text, #edf4ff);
 }
 .le-editor :is(button, select):enabled:hover {
   border-color: var(--le-accent);
@@ -101,8 +101,8 @@
   outline-offset: 2px;
 }
 .le-editor button.le-primary {
-  background: #74ddff;
-  color: #042133;
+  background: var(--skin-accent, #74ddff);
+  color: var(--skin-ink, #042133);
   border-color: transparent;
 }
 .le-columns {
@@ -125,7 +125,7 @@
 }
 .le-order {
   padding: 18px 12px;
-  background: #0d1827;
+  background: var(--skin-bg, #0d1827);
   border-right: 1px solid var(--le-line);
 }
 .le-order p {
@@ -155,7 +155,7 @@
 }
 .le-child {
   margin-left: 14px;
-  color: #c3d2e4;
+  color: var(--skin-sub, #c3d2e4);
 }
 .le-row > span {
   text-align: center;
@@ -176,8 +176,8 @@
   cursor: grab;
 }
 .le-row[data-current="true"] {
-  background: #16354a;
-  border-color: #296482;
+  background: var(--skin-soft, #16354a);
+  border-color: var(--skin-accent, #296482);
   color: var(--le-accent);
 }
 .le-row[data-drop="true"] {
@@ -221,6 +221,28 @@
   width: 100%;
   margin-top: 4px;
 }
+.le-role-help {
+  font-size: 13px;
+}
+.le-role-help summary {
+  color: var(--le-accent);
+  cursor: pointer;
+}
+.le-role-help p {
+  margin-top: 6px;
+}
+.le-subject > p {
+  flex-basis: 100%;
+}
+.le-outcome {
+  padding: 8px 12px;
+  border-left: 3px solid var(--le-accent);
+  background: var(--skin-bg, #0b1626);
+  font-size: 13px;
+}
+.le-outcome[data-discovery="Hidden"] {
+  border-color: var(--le-muted);
+}
 .le-inspection {
   display: flex;
   flex-wrap: wrap;
@@ -246,7 +268,7 @@
   border-top: 1px solid var(--le-line);
 }
 .le-server li[data-kind="category"] {
-  background: #0b1626;
+  background: var(--skin-bg, #0b1626);
 }
 .le-server li:not([data-kind="category"]) {
   border-left: 2px solid var(--le-line);
@@ -282,7 +304,7 @@
   font-size: 13px;
 }
 .le-inspection dd {
-  color: #c3d2e4;
+  color: var(--skin-sub, #c3d2e4);
 }
 .le-editor [data-decision="Allow"] {
   color: #91efd0;
@@ -320,7 +342,7 @@
 .le-actions {
   flex: none;
   border-top: 1px solid var(--le-line);
-  background: #0b1626;
+  background: var(--skin-bg, #0b1626);
   justify-content: flex-end;
   padding: 12px 20px;
 }
@@ -365,3 +387,84 @@
     flex-basis: 100%;
   }
 }
+
+/* Keep the selected room's audience visible without opening the rule grid. */
+.le-access { margin-block: 9px 14px; }
+.le-heading, .le-heading strong, .le-access li, .le-default {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.le-heading { margin-bottom: 6px; }
+.le-heading strong { font-size: 14px; }
+.le-heading > span {
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--skin-field, #1a2a40);
+}
+.le-heading > span + span { color: var(--le-accent); }
+.le-audience {
+  background: var(--skin-bg, #0b1626);
+  border: 1px solid var(--le-line);
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 10px;
+}
+.le-access ul { list-style: none; margin: 0; padding: 0; }
+.le-access li { padding: 7px 0; }
+.le-access li + li { border-top: 1px solid var(--le-line); }
+.le-audience ul + h4 { margin-top: 12px; }
+.le-access [data-decision] { font-size: 13px; font-weight: 600; }
+.le-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--le-muted); }
+.le-person { flex: 1 1 100px; font-weight: 600; }
+.le-person small { font-weight: 400; }
+.le-person h4 { margin-bottom: 1px; }
+.le-default { padding: 14px 0 8px; }
+.le-access button.le-add {
+  margin-top: 9px;
+  color: var(--le-accent);
+  background: var(--skin-soft, #16354a);
+  border-color: transparent;
+}
+.le-add[aria-expanded="false"]::before { content: "+"; margin-right: 6px; }
+.le-roster { margin-top: 9px; }
+.le-picker { padding-top: 10px; }
+.le-picker input {
+  color: inherit; background: var(--skin-field, #1a2a40);
+  border: 1px solid var(--le-line); border-radius: 6px;
+  width: 100%; font: inherit; margin: 8px 0; padding: 8px 10px;
+}
+.le-picker input::placeholder { color: var(--le-muted); }
+.le-picker ul, .le-roster ul { max-height: 220px; overflow-y: auto; padding: 3px; }
+.le-advanced { border-top: 1px solid var(--le-line); }
+.le-advanced > summary, .le-roster > summary {
+  cursor: pointer; padding: 10px 0; font-weight: 600;
+}
+.le-roster > summary { font-size: 13px; color: var(--le-muted); }
+.le-advanced > summary:hover, .le-roster > summary:hover { color: var(--le-accent); }
+.le-advanced > :not(summary) { margin-block: 10px; }
+.le-access .le-sync { margin-top: 12px; }
+@container (max-width: 385px) {
+  .le-audience { padding: 10px; }
+  .le-access li .le-person { flex-basis: calc(100% - 20px); }
+  .le-access li { gap: 6px; }
+  .le-access li button { margin-left: auto; }
+}
+.le-requirements {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--le-accent);
+  background: var(--skin-bg, #0b1626);
+}
+.le-requirements summary { font-weight: 600; cursor: pointer; }
+.le-requirements summary bdi { color: var(--le-accent); }
+.le-requirements p + *, .le-requirements details[open] > p { margin-top: 6px; }
+.le-requirements label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.le-requirements details > label { flex-wrap: wrap; margin-block: 10px 4px; }
+.le-requirements select { flex: 1 1 170px; max-width: 100%; }
+.le-extra-list { max-height: 190px; overflow-y: auto; }
+.le-extra-list label { min-height: 34px; padding: 4px; cursor: pointer; }
+.le-extra-list input { flex: none; accent-color: var(--le-accent); }

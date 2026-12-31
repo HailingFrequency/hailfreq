@@ -38,6 +38,7 @@ export function InviteSummary({ link }: { link: Invite }) {
           separately after sign-in.
         </p>
       )}
+      {!link.rooms.length && <p>Community access only. After approval and sign-in, use Browse channels to join eligible listed rooms.</p>}
       <small>Expires: {expires(link.expires)}</small>
     </div>
   );
@@ -158,7 +159,9 @@ export function MyInvitations({
           ? "Request sent for approval."
           : result.delivery === "incomplete"
             ? "Accepted. Ask the inviter to finish room invitations."
-            : "Invitation accepted. Check the Lounge for any room invitations.",
+            : result.delivery === "none"
+              ? "Invitation accepted. Open Browse channels to find eligible rooms and choose Join."
+              : "Invitation accepted. Check the Lounge for any room invitations.",
       );
       setRefresh((v) => v + 1);
     } catch (e) {
@@ -269,6 +272,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
 export function LinkManager({
   server,
   nodes,
+  listedChannels,
   close,
   back,
   busy,
@@ -276,6 +280,7 @@ export function LinkManager({
 }: {
   server: RegistrationServer;
   nodes: HierarchyNode[];
+  listedChannels?: number;
   close: () => void;
   back: () => void;
   busy: boolean;
@@ -443,8 +448,18 @@ export function LinkManager({
               />{" "}
               Require administrator approval
             </label>
+            <div className="reg-box" aria-label="Joining channels">
+              <strong>Browse channels</strong>
+              <p>Members choose Join for each listed channel they can view. No need to invite them room by room.</p>
+              {listedChannels === 0 ? (
+                <p className="invite-warn"><strong>No channels listed.</strong> Use Server settings → Channels → New member preview to review and list rooms. A community link alone won’t put them in the sidebar.</p>
+              ) : listedChannels !== undefined ? (
+                <small>{listedChannels} listed across the server. Each person’s View rules determine which ones appear.</small>
+              ) : <small>Ask the community owner to check listings and View permissions first. Older servers may require individual invitations.</small>}
+              {role === "Member" && <small>For restricted channels the owner must assign a channel role under Role assignments. The Member label alone won’t grant access.</small>}
+            </div>
             <label>
-              Initial net
+              Optional direct invitations
               <select
                 value={net}
                 onChange={(e) => {
@@ -452,7 +467,7 @@ export function LinkManager({
                   setChildren([]);
                 }}
               >
-                <option value="">No rooms · account only</option>
+                <option value="">Community only · choose channels after sign-in</option>
                 {nets.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name} · {n.id.slice(0, 8)}
@@ -464,8 +479,9 @@ export function LinkManager({
               <div className="reg-box">
                 <strong>{parent.name} · includes main voice membership</strong>
                 <p>
-                  Choose up to four channels. Anyone with the link can preview
-                  their names.
+                  {rooms.length} of 5 direct invitations, including the category.
+                  Anyone with the link can preview these names. For more channels,
+                  list them by permissions instead of sending more invitations.
                 </p>
                 {options.map((c) => (
                   <label key={c.id}>
@@ -488,8 +504,8 @@ export function LinkManager({
                   </label>
                 ))}
                 <small>
-                  Recipients must accept room invitations. Refresh voice keys
-                  separately in Channel guide.
+                  Recipients must accept direct invitations. If encrypted voice
+                  is not ready after joining, use Finish voice setup in Channel guide.
                 </small>
               </div>
             )}

@@ -1,3 +1,4 @@
+import { isDirectRoom } from "../matrix/directMessages";
 import { useState } from "react";
 import { UnitLeads } from "./UnitLeads";
 import { FleetPreflight } from "./FleetPreflight";
@@ -14,7 +15,9 @@ import {
   fleetPreflight,
   circuitAudiences,
   createCircuit,
+  hasCircuitCreation,
   matchesCircuit,
+  possibleRemoteCrew,
   remoteCrewFills,
   StationSetupError,
   type SeatInput,
@@ -93,26 +96,35 @@ function CircuitPicker({
   );
 }
 
+function stationInvite(client: MatrixClient, room: Room) {
+  const me = client.getUserId();
+  if (!me || room.getMyMembership() !== "invite" || isDirectRoom(client, room)) return;
+  const event = room.currentState.getStateEvents("m.room.member", me);
+  const content = event?.getContent();
+  if (
+    content?.membership === "invite" &&
+    (content.is_direct === undefined || content.is_direct === false) &&
+    (room.isSpaceRoom() || hasCircuitCreation(room))
+  ) return event;
+}
+
 export function StationInvites({ client }: { client: MatrixClient }) {
   const [error, setError] = useState(false);
   const [joining, setJoining] = useState(false);
-  const invites = client
-    .getRooms()
-    .filter((room) => room.getMyMembership() === "invite");
+  const invites = client.getRooms().flatMap((room) => {
+    const invite = stationInvite(client, room);
+    return invite ? [{ room, invite }] : [];
+  });
   if (!invites.length) return null;
   return (
     <section className="space-y-2 p-3 text-xs text-slate-300">
       <strong>Invitations</strong>
       <p>Check the sender and room ID with your crew before joining.</p>
-      {invites.map((room) => (
+      {invites.map(({ room, invite }) => (
         <div key={room.roomId} className="break-all">
           <bdi className="block font-semibold">{room.name}</bdi>
           From{" "}
-          <bdi>
-            {room.currentState
-              .getStateEvents("m.room.member" as any, client.getUserId() ?? "")
-              ?.getSender() ?? "Unknown sender"}
-          </bdi>
+          <bdi>{invite.getSender() ?? "Unknown sender"}</bdi>
           <bdi className="block select-text text-slate-400">{room.roomId}</bdi>
           <button
             className={action}
@@ -121,6 +133,8 @@ export function StationInvites({ client }: { client: MatrixClient }) {
               setJoining(true);
               setError(false);
               try {
+                const current = client.getRoom(room.roomId);
+                if (!current || stationInvite(client, current) !== invite) throw Error("Invitation changed");
                 await client.joinRoom(room.roomId);
               } catch {
                 setError(true);
@@ -448,15 +462,17 @@ export function StationSetup({
               </div>
             ))}
           </details>
-          {remoteCrewFills(seats, row(me).shipId).map(({ ship, id, empty }) => (
-            <button
-              key={ship}
-              className={`${action} my-2 block break-all`}
-              onClick={() => applyCircuit(empty, id)}
-            >
-              Use {id} for remaining {ship} crew
-            </button>
-          ))}
+          {remoteCrewFills(seats, row(me).shipId)
+            .filter(({ id }) => possibleRemoteCrew(client, id))
+            .map(({ ship, id, empty }) => (
+              <button
+                key={ship}
+                className={`${action} my-2 block break-all`}
+                onClick={() => applyCircuit(empty, id)}
+              >
+                Use {id} for remaining {ship} crew
+              </button>
+            ))}
           {crew.length > 0 && (
             <CircuitPicker
               kind="crew"

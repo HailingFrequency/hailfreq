@@ -3,7 +3,7 @@
 **Date:** 2026-06-12  
 **Status:** Approved design — pending spec review  
 **Supersedes:** Partial aspects of the 2026-05-31 Net Experience Redesign (integration layer only; foundation is reused)  
-**Related:** [2026-05-31-operations-design.md](2026-05-31-operations-design.md), [2026-05-31-full-compact-view-design.md](2026-05-31-full-compact-view-design.md)
+**Related notes:** `2026-05-31-operations-design.md` and `2026-05-31-full-compact-view-design.md` are not in this archive. See the [design index](../README.md) for the available documents.
 
 ## Goal
 
@@ -491,4 +491,3 @@ Operations progress through four states:
 - Can be cloned/duplicated as template for future operations with same structure
 
 ---
-
