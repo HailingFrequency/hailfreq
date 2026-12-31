@@ -8,7 +8,7 @@ type Bindings = Partial<Record<Route, string>>;
 const keys = new Map([["Mouse4", 0x05], ["Mouse5", 0x06]]); // VK_XBUTTON1/2
 for (let i = 0; i < 24; i++) keys.set(`F${i + 1}`, 0x70 + i);
 
-// WinKeyServer 0.3.0 hooks all input, waits for suppression decisions and
+// The pinned WinKeyServer hooks all input, waits for suppression decisions and
 // doesn't handle WM_XBUTTON*. Instead, query only the assigned virtual keys
 // with inbox Windows PowerShell. No executable needs extracting from ASAR.
 const helper = `

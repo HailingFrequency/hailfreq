@@ -1464,7 +1464,7 @@ True press-and-hold requires keyup detection, which Electron's `globalShortcut` 
 
 ```bash
 cd /home/shreen/code/tactical-radio/client
-npm install node-global-key-listener@^0.3.0
+npm ci --ignore-scripts  # use the keyboard listener pinned in the client lockfile
 ```
 
 (Verify the package exists and installs cleanly. If it pulls a native binding that fails to build, document the error and consider alternative: `uiohook-napi`.)

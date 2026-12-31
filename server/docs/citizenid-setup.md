@@ -1,6 +1,6 @@
 # CitizenID and custom OIDC login
 
-Use [local accounts](deployment.md#add-members) for the published server kit. `kit-v0.3.1` and the top-level server configuration on `master` both set `oidc_providers: []` in `synapse/homeserver.yaml.template`. Neither passes CitizenID credentials to Synapse. Setting `CITIZENID_CLIENT_ID` and `CITIZENID_CLIENT_SECRET` in `.env` alone will not enable sign-in or verified badges.
+Use [local accounts](deployment.md#add-members) for the published server kit. The kit and the top-level server configuration on `master` both set `oidc_providers: []` in `synapse/homeserver.yaml.template`. Neither passes CitizenID credentials to Synapse. Setting `CITIZENID_CLIENT_ID` and `CITIZENID_CLIENT_SECRET` in `.env` alone will not enable sign-in or verified badges.
 
 ## Planning a custom integration
 

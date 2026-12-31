@@ -1,4 +1,4 @@
-# First install: server kit v0.3.1
+# First install: standalone server kit
 
 Use this guide for a new, isolated test installation of the [published multi-file kit](../README.md#download-and-verify). The archive omits the `Caddyfile` required by `compose.yml`. The single-host and delegated examples passed `caddy validate` with Caddy 2.11.9. That checks the configuration, not a live deployment, voice connectivity or certificate issuance. For an existing server, follow the [update guide](update.md) instead.
 
@@ -89,13 +89,13 @@ Only client signaling goes through `/livekit/rtc`. The bundled auth source uses 
 
 ### Choose the voice authorizer
 
-Compose defaults to `docker.io/hailfreq/lk-auth:latest`. That tag can change independently of the archive. For this first test, build the bundled source locally from the kit directory. The build needs access to Docker Hub and npm:
+Compose defaults to `docker.io/hailfreq/lk-auth:latest`. That tag can change independently of the archive. For this first test, build the bundled source locally from the kit directory. The local tag below uses the first 12 characters of the [archive checksum](../README.md#download-and-verify) so you can identify the source. The build needs Docker Hub and npm:
 
 ```bash
-docker build -t hailfreq/livekit-auth:kit-v0.3.1 ./livekit-auth
+docker build -t hailfreq/livekit-auth:kit-52c643f7e34a ./livekit-auth
 ```
 
-Add `LIVEKIT_AUTH_IMAGE=hailfreq/livekit-auth:kit-v0.3.1` to `.env` before validation. Keep the image for rollback. If you use a registry instead, pin a reviewed compatible digest in that setting. Do not substitute the development bridge authorizer.
+Add `LIVEKIT_AUTH_IMAGE=hailfreq/livekit-auth:kit-52c643f7e34a` to `.env` before validation. Keep the image for rollback. If you use a registry instead, pin a reviewed compatible digest in that setting. Do not substitute the development bridge authorizer.
 
 The bundled authorizer checks Matrix room membership state when issuing a one-hour token and grants both publish and subscribe. It does not continuously recheck members or enforce the experimental bridge’s channel rules. Removing a Matrix member is not an immediate voice disconnect.
 

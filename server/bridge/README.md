@@ -1,6 +1,6 @@
 # Experimental bridge for an existing Docker proxy
 
-This is a separate development stack in `server/bridge/`. For the published `kit-v0.3.1` archive, use the [server kit guide](../README.md). The bridge is neither a Compose override nor an upgrade for that kit. It also differs from the desktop feature that relays audio between nets.
+This is a separate development stack in `server/bridge/`. For the standalone server archive, use the [server kit guide](../README.md). The bridge is neither a Compose override nor an upgrade for that kit. It also differs from the desktop feature that relays audio between nets.
 
 Build the client, bridge and voice authorizer from the same revision, for example the [v0.4.0-alpha.3 source tag](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3). This is source, not a published desktop build or server kit. Keep the sibling [livekit-auth](../livekit-auth/README.md) directory: Compose builds it locally. A single Portainer YAML, a Swarm deployment or the release's `latest` image won't supply the matching services. Run the operator commands below from `server/bridge/` on Linux with Docker Engine and a current Compose v2 plugin. Use an isolated host for testing.
 

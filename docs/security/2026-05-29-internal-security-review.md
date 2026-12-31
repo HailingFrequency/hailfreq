@@ -34,7 +34,7 @@ Use this report alongside the automated scans, not instead of them.
 | ID | Severity | Title | Component | Verified |
 |----|----------|-------|-----------|----------|
 | C1 | 🔴 CRITICAL | Any net member can hijack the SFrame voice-encryption key | client (voice) | ✅ source-confirmed |
-| C2 | 🔴 CRITICAL | v0.3 kit: LiveKit & coturn boot with empty secrets | server (compose) | ✅ source-confirmed |
+| C2 | 🔴 CRITICAL | single-file kit: LiveKit & coturn boot with empty secrets | server (compose) | ✅ source-confirmed |
 | H1 | 🟠 HIGH | `shell.openExternal` scheme not validated | client (main/oidc) | ✅ |
 | H2 | 🟠 HIGH | `serverId` path traversal in token IPC | client (main/tokens) | ✅ (2 agents) |
 | H3 | 🟠 HIGH | No rate limiting on `/token` & `/kick` | server (livekit-auth) | ✅ |
@@ -116,7 +116,7 @@ guild with many PL-0 members, any one of them can compromise everyone's calls.
 
 ---
 
-### C2 — v0.3 server kit: LiveKit and coturn boot with empty secrets
+### C2 — single-file server kit: LiveKit and coturn boot with empty secrets
 
 **Files:** `server/compose.yml` — `livekit` service (L111-125, `configs: livekit_yaml` → `/etc/livekit.yaml`), `coturn` service (L127-140, `configs: turnserver_conf`), config blocks referencing `${LIVEKIT_API_KEY}` (L274, L291) and `${TURN_SHARED_SECRET}` (L310); Synapse's working pattern in `synapse_entrypoint` (L357-370).
 
@@ -134,7 +134,7 @@ documented flow, the host env has no such variables, so Compose substitutes
 **empty strings**. Neither service has an `entrypoint`/`envsubst` step to read the
 generated secrets.
 
-**Result on a by-the-docs v0.3 deploy:**
+**Result on a documented single-file deployment:**
 - LiveKit server starts with an empty `api_key`/`api_secret`. Tokens minted by
   `livekit-auth` (which signs with the *real* generated secret) won't validate →
   **all voice broken**, or LiveKit accepts an unauthenticated/empty-key config.
@@ -142,9 +142,9 @@ generated secrets.
   effectively disabled** (any credential matches), an open relay risk.
 
 **Not currently exploited:** the live `rpk.chat` deployment runs the **v0.2**
-multi-file kit, not this v0.3 single-file compose. v0.3 has only been
+multi-file kit, not this single-file Compose design. The latter has only been
 "structurally verified" (partial bring-up; full bring-up was blocked by local
-port conflicts), so this was never exercised. It will hit the **first real v0.3
+port conflicts), so this was never exercised. It will hit the **first real single-file
 operator**.
 
 **Remediation.** Give `livekit` and `coturn` the same treatment as Synapse: an
@@ -229,7 +229,7 @@ Caddy proxies all `/_synapse/*`, including `/_synapse/admin/v1/register` (HMAC r
 ## Recommended remediation order
 
 1. **C1** — receive-path PL≥50 check + decryption-failure guard + no-silent-downgrade. *(Blocks production voice E2EE; directly relevant to the queued second-user voice test.)*
-2. **C2** — entrypoint/envsubst for livekit + coturn. *(Blocks the first real v0.3 deploy.)*
+2. **C2** — entrypoint/envsubst for livekit + coturn. *(Blocks the first real single-file deploy.)*
 3. **H2, H1** — UUID-validate `serverId`; scheme-validate `openExternal`. *(Cheap, closes the renderer-compromise blast radius.)*
 4. **H3, H4, H5** — rate limiting, CORS tightening, admin-API IP restriction. *(Server hardening.)*
 5. **M1** — re-enable `sandbox:true` (CJS preload) + Electron fuses. *(Larger change; highest-value MEDIUM.)*

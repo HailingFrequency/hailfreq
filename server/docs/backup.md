@@ -1,6 +1,6 @@
 # Back up and restore the server kit
 
-A database dump and `.env` alone cannot restore a community. You also need the server signing key, uploaded media, generated credentials and the configuration that tied them together. This guide covers `kit-v0.3.1`. The [experimental bridge](../bridge/README.md#maintenance) uses different volumes.
+A database dump and `.env` alone cannot restore a community. You also need the server signing key, uploaded media, generated credentials and the configuration that tied them together. This guide covers the [standalone server kit](../README.md#download-and-verify). The [experimental bridge](../bridge/README.md#maintenance) uses different volumes.
 
 ## What to keep together
 

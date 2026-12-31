@@ -4,10 +4,7 @@ These are the original design notes and implementation plans. They describe the 
 
 For current instructions, start with the [guides](../README.md), [changelog](../../CHANGELOG.md) or [contributing guide](../../CONTRIBUTING.md).
 
-Two version references in this archive can be misleading today:
-
-- The June Lounge plans use **v0.3.1** for desktop work. That work is in the [v0.4.0-alpha.3 preview](../ALPHA.md). The published `kit-v0.3.1` is a server package.
-- The **single-file server plan** predates the multi-file kit. Follow the [server guide](../../server/README.md) rather than running commands from the plan.
+The June Lounge plans describe work now in the [desktop preview](../ALPHA.md). The single-file server plan predates the multi-file kit. Follow the [server guide](../../server/README.md) rather than running commands from the plan.
 
 ## Design notes
 
@@ -42,4 +39,4 @@ Two version references in this archive can be misleading today:
 ## Server plans
 
 - [Server deployment kit](plans/2026-05-26-hailfreq-server-deployment-kit.md)
-- [Single-file server kit design](plans/2026-05-29-hailfreq-v0.3.0-turnkey-kit.md)
+- [Single-file server kit design](plans/2026-05-29-hailfreq-single-file-kit.md)

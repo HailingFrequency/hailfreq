@@ -7,7 +7,7 @@ Hailing Frequency versions the desktop and the server kit separately. **v0.4.0-a
 | What you want to run | Where to start |
 | --- | --- |
 | The **Lounge** with role-based channel discovery, or **Operations** with ship radio | Use the [v0.4.0-alpha.3 source](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3) for the desktop, [experimental bridge](bridge/README.md) and [voice authorization service](livekit-auth/README.md). Follow the bridge guide in a separate installation behind your existing proxy. |
-| Standalone Matrix and LiveKit services | Follow the [quick start](#quick-start) for the published [server kit v0.3.1](https://github.com/HailingFrequency/hailfreq/releases/tag/kit-v0.3.1). This archive is separate from the alpha bridge. |
+| Standalone Matrix and LiveKit services | Follow the [quick start](#quick-start) for the [standalone server kit](#download-and-verify). This archive is separate from the alpha bridge. |
 
 The released kit alone doesn't provide the new directory or ship radio. On a fresh bridge, [enable the approval module](bridge/README.md#optional-account-requests-single-process-bridge-only) before setting up community roles and listings. Don't install the bridge over a running kit.
 
@@ -15,7 +15,7 @@ Already hosting? For a kit, start with [backups](docs/backup.md) and [updates](d
 
 ## Quick start
 
-These steps are for **kit-v0.3.1** on a Linux host. Ignore the single-file instructions inside the archive. The archive also omits a required `Caddyfile`. [Create and validate it](docs/deployment.md#supply-the-missing-caddyfile) before starting Compose.
+These steps cover the **standalone server kit** on a Linux host. Ignore the single-file instructions inside the archive. The archive also omits a required `Caddyfile`. [Create and validate it](docs/deployment.md#supply-the-missing-caddyfile) before starting Compose.
 
 1. Choose a permanent [Matrix identity domain](docs/dns-setup.md). For a first installation, use one dedicated hostname for both identity and service. Check the [host and firewall requirements](docs/deployment.md#requirements) before opening any ports.
 2. Download and verify the **whole archive** below. Keep the scripts and templates next to `compose.yml`.
@@ -23,13 +23,14 @@ These steps are for **kit-v0.3.1** on a Linux host. Ignore the single-file instr
 
 ## Download and verify
 
-Run in Bash on a fresh host with `curl`, `sha256sum` and `tar`. This creates a new directory under your home directory. Stop on any error, including an existing directory or a checksum mismatch.
+Run in Bash on a fresh host with `curl`, `sha256sum` and `tar`. The GitHub asset ID and checksum below pin one specific archive. Don't substitute another release or reuse this checksum for an upgrade. The commands create a new directory under your home directory. Stop on any error, including an existing directory or a checksum mismatch.
 
 ```bash
-mkdir -m 700 "$HOME/hailfreq-kit-v0.3.1" &&
-cd "$HOME/hailfreq-kit-v0.3.1" &&
-curl -fSL -o hailfreq-server-kit.tar.gz \
-  https://github.com/HailingFrequency/hailfreq/releases/download/kit-v0.3.1/hailfreq-server-kit.tar.gz &&
+mkdir -m 700 "$HOME/hailfreq-server-kit" &&
+cd "$HOME/hailfreq-server-kit" &&
+curl -q -fsSL --proto '=https' -H 'Accept: application/octet-stream' \
+  -o hailfreq-server-kit.tar.gz \
+  https://api.github.com/repos/HailingFrequency/hailfreq/releases/assets/433541679 &&
 printf '%s  %s\n' '52c643f7e34aa2f79352b13e8d8da9dfb2f10835818473d548e2a142ecdde447' 'hailfreq-server-kit.tar.gz' | sha256sum -c - &&
 tar -xzf hailfreq-server-kit.tar.gz &&
 cd hailfreq-server
@@ -59,7 +60,7 @@ Check which Compose file you're looking at before comparing versions or troubles
 
 | Configuration | LiveKit image tag | What to watch for |
 | --- | --- | --- |
-| `kit-v0.3.1` archive | `v1.7` | The voice authorizer defaults to a mutable image. [Choose an authorizer](docs/deployment.md#choose-the-voice-authorizer) and check [signaling compatibility](docs/troubleshooting.md#chat-works-but-voice-does-not). |
+| Standalone kit archive | `v1.7` | The voice authorizer defaults to a mutable image. [Choose an authorizer](docs/deployment.md#choose-the-voice-authorizer) and check [signaling compatibility](docs/troubleshooting.md#chat-works-but-voice-does-not). |
 | [Kit source on master](compose.yml) | `v1.12.0` | The [local override](compose.override.yml) uses a development proxy and localhost voice URL. Don't copy it over a released kit. |
 | [Experimental bridge](bridge/compose.yaml) | `v1.14.1` | Builds its own authorizer. Media ports, startup, account options and volumes differ from the kit. |
 

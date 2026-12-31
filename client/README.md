@@ -2,7 +2,7 @@
 
 This is the Electron, React and TypeScript client for Windows and Linux. It uses Matrix for accounts and chat, and LiveKit for voice.
 
-**First call in the Lounge?** Follow the [v0.4.0-alpha.3 guide](../docs/ALPHA.md) for **Talk** and **Listen**. To try Operations or ship radio, use the [tagged source](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3) and [run the client](docs/development.md). The alpha downloads aren't public yet. For the new community features, use the matching [development bridge](../server/bridge/README.md), not the separately versioned `kit-v0.3.1` archive.
+**First call in the Lounge?** Follow the [v0.4.0-alpha.3 guide](../docs/ALPHA.md) for **Talk** and **Listen**. To try Operations or ship radio, use the [tagged source](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3) and [run the client](docs/development.md). The alpha downloads aren't public yet. For the new community features, use the matching [development bridge](../server/bridge/README.md), not the standalone server kit.
 
 ## Run the desktop checks
 

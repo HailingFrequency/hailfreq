@@ -17,7 +17,7 @@ body:
     attributes:
       label: Hailfreq version
       description: Give the client version, server kit tag or public development commit, whichever applies.
-      placeholder: Desktop v0.4.0-alpha.3 or kit-v0.3.1
+      placeholder: Desktop v0.4.0-alpha.3 or the exact server kit tag
     validations:
       required: true
 
