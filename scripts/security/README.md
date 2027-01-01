@@ -39,7 +39,25 @@ bash scripts/security/scan.sh scorecard
 
 - Semgrep enforces [local rules](semgrep.yml) for renderer isolation and TLS verification. Checkov checks GitHub Actions and Dockerfiles. Neither is a general penetration test.
 - OSV checks both npm lockfiles and the Python test requirements. It does not resolve every transitive Python dependency. Trivy checks the source tree for high and critical dependency and configuration findings.
-- `trivy-image` checks the published Node Alpine base used by the voice authorizer, without building, running or publishing an image. It does not certify a final or deployed image. If the Dockerfile changes, review the scan target too. Trivy exits 10 for findings; review the affected package, installed and fixed versions, and whether it ships before deciding on an update.
+- `trivy-image` checks the pinned Node Alpine toolchain remotely, without building, running or publishing an image. Its findings describe the builder, not the final or deployed service. Trivy exits 10 on high or critical findings. Review build-time exposure separately from runtime exposure.
 - OpenSSF Scorecard reports six file-based checks. Low scores are advisory; a missing or unevaluated check fails the job. This does not inspect GitHub branch protection or release signatures.
 
-If a check fails, inspect the job log. Do not post credentials or sensitive evidence to a public issue. Use the [private reporting process](../../SECURITY.md). Keep fixes in separate reviewed PRs: changing the authorizer directory on `master` can publish a server image. Updating this pipeline alone does not publish a build.
+## Local voice authorizer release check
+
+Run this only in a trusted, clean checkout with Docker. The final stage uses Alpine, the Node binary and production dependencies. It does not copy the compiler or npm. Keep the Node and Alpine image digests updated together and verify their musl compatibility. Rebuild without cache to pick up newer Alpine packages. The temporary tests run with networking disabled except for loopback.
+
+```bash
+set -eu
+umask 077
+review=$(mktemp -d)
+git archive "$(git write-tree)" server/livekit-auth | tar -xC "$review"
+docker build --no-cache --iidfile "$review/id" "$review/server/livekit-auth"
+image=$(cat "$review/id")
+bash scripts/security/test-runtime.sh "$image"
+docker save -o "$review/runtime.tar" "$image"
+bash scripts/security/scan.sh trivy-runtime "$review/runtime.tar"
+```
+
+The local runtime check does not replace the weekly builder scan. Review the results before publishing. Remove the temporary review directory and local image when you no longer need them.
+
+If a check fails, inspect the job log. Do not post credentials or sensitive evidence to a public issue. Use the [private reporting process](../../SECURITY.md). Keep fixes in separate reviewed PRs: merging changes under `server/livekit-auth/` into `master` triggers image publication, including the `latest` tag.

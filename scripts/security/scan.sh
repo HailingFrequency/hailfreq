@@ -2,6 +2,10 @@
 # Scan a staged snapshot. Never include the local profile, build output or .git.
 set -euo pipefail
 umask 077
+if [[ ${1:-} == trivy-runtime ]]; then
+  archive=$(realpath -e -- "${2:?Provide a local docker save archive}")
+  [[ -f $archive && -s $archive ]] || exit 2
+fi
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/hf-security.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -65,16 +69,20 @@ case "${1:-}" in
       --lockfile server/livekit-auth/package-lock.json --lockfile server/tests/requirements.txt \
       --lockfile scripts/security/requirements.txt
     ;;
-  trivy|trivy-image)
+  trivy|trivy-image|trivy-runtime)
     binary trivy aquasecurity/trivy/releases/download/v0.77.0 trivy_0.77.0_Linux-64bit.tar.gz \
       c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
     flags=(--timeout 10m --no-progress --severity HIGH,CRITICAL --exit-code 10)
     if [[ $1 == trivy ]]; then
       "$work/trivy" fs "${flags[@]}" --scanners vuln,misconfig .
+    elif [[ $1 == trivy-runtime ]]; then
+      # Local release check: inspect the exact saved image, not the base tag.
+      "$work/trivy" image "${flags[@]}" --scanners vuln --input "$archive"
     else
-      # Do not build or run repository-controlled images or use a Docker socket.
-      grep -q '^FROM docker.io/node:22-alpine$' server/livekit-auth/Dockerfile
-      "$work/trivy" image "${flags[@]}" --scanners vuln --image-src remote docker.io/library/node:22-alpine
+      # CI scans the pinned builder without running a build or using a Docker socket.
+      builder=$(awk '$1 == "FROM" && $3 == "AS" && $4 == "toolchain" {print $2}' server/livekit-auth/Dockerfile)
+      [[ $builder =~ ^docker\.io/node:[0-9]+-alpine@sha256:[0-9a-f]{64}$ ]] || exit 2
+      "$work/trivy" image "${flags[@]}" --scanners vuln --image-src remote "$builder"
     fi
     ;;
   scorecard)
@@ -87,5 +95,5 @@ case "${1:-}" in
     jq -r '.checks[] | [.name,.score,.reason] | @tsv' "$work/scorecard.json"
     jq -e '(.checks | length == 6) and all(.checks[]; .score >= 0)' "$work/scorecard.json" >/dev/null
     ;;
-  *) echo 'Usage: bash scripts/security/scan.sh {fast|semgrep|checkov|osv|trivy|trivy-image|scorecard}' >&2; exit 2 ;;
+  *) echo 'Usage: bash scripts/security/scan.sh {fast|semgrep|checkov|osv|trivy|trivy-image|trivy-runtime ARCHIVE|scorecard}' >&2; exit 2 ;;
 esac
