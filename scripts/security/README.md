@@ -1,0 +1,45 @@
+# Security checks
+
+Use a clean, trusted Linux x86-64 checkout with Node 22, npm, Python 3.12 (including pip and venv), Git, OpenSSL, libseccomp, Docker Compose v2 (configuration only), curl, jq and GNU tar/coreutils. The commands below start in the repository root. Never run code from an unreviewed PR on a machine that holds production credentials.
+
+## Required CI
+
+[CI](../../.github/workflows/ci.yml) keeps the `lint` and `test` names required on `master`. There are no new branch rules to configure. Both jobs use read-only repository access. Dependabot and the separate Snyk integration continue to run independently.
+
+- `lint`: TypeScript, Gitleaks (redacted current files, not history), zizmor (offline Actions rules) and Bandit (high severity Python findings and scan errors).
+- `test`: release and security workflow policy, desktop unit tests including community property tests, voice authorization, bridge configuration, LAN restrictions and registration with a disposable Synapse instance. Use test accounts only. No live server address, app credentials or microphone are needed.
+
+```bash
+set -e
+python3 -m venv ../hf-ci-venv
+source ../hf-ci-venv/bin/activate
+python -m pip install -r scripts/security/requirements.txt
+npm --prefix client ci --ignore-scripts
+npm --prefix client run lint
+bash scripts/security/scan.sh fast
+node --test client/scripts/release-policy.test.cjs client/scripts/security-policy.test.cjs
+bash scripts/security/regressions.sh
+npm --prefix client run test:unit
+```
+
+## Weekly and manual review
+
+Run [Security review](../../.github/workflows/security.yml) from Actions on `master` or use the commands below. It also runs Tuesdays at 08:23 UTC. Jobs run independently. A failed job needs review but does not block a PR. A failed download, an incomplete scan or an unavailable service is not a clean result.
+
+```bash
+bash scripts/security/scan.sh semgrep
+bash scripts/security/scan.sh checkov
+bash scripts/security/scan.sh osv
+bash scripts/security/scan.sh trivy
+bash scripts/security/scan.sh trivy-image
+bash scripts/security/scan.sh scorecard
+```
+
+`scan.sh` copies the Git index into a temporary directory. Stage files you want scanned first. This excludes untracked files and unstaged edits. Tests run on the working tree instead. Run the scanners individually to reproduce failures. They use temporary Python environments with pinned tool versions (transitive dependencies resolve at install time) and checksum-verified native releases. Network access is needed for packages, scanner downloads and advisory data. OSV receives public package identifiers and versions. No Intercept account or scanner API key is required.
+
+- Semgrep enforces [local rules](semgrep.yml) for renderer isolation and TLS verification. Checkov checks GitHub Actions and Dockerfiles. Neither is a general penetration test.
+- OSV checks both npm lockfiles and the Python test requirements. It does not resolve every transitive Python dependency. Trivy checks the source tree for high and critical dependency and configuration findings.
+- `trivy-image` checks the published Node Alpine base used by the voice authorizer, without building, running or publishing an image. It does not certify a final or deployed image. If the Dockerfile changes, review the scan target too. Trivy exits 10 for findings; review the affected package, installed and fixed versions, and whether it ships before deciding on an update.
+- OpenSSF Scorecard reports six file-based checks. Low scores are advisory; a missing or unevaluated check fails the job. This does not inspect GitHub branch protection or release signatures.
+
+If a check fails, inspect the job log. Do not post credentials or sensitive evidence to a public issue. Use the [private reporting process](../../SECURITY.md). Keep fixes in separate reviewed PRs: changing the authorizer directory on `master` can publish a server image. Updating this pipeline alone does not publish a build.

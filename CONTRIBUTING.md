@@ -37,7 +37,7 @@ Use Conventional Commits: `client(area): summary`, `server: summary`, `docs: sum
 
 Target `master`. Explain what changed and why, and link the issue (`Closes #123` if the change resolves it). Include a redacted screenshot for UI changes.
 
-Make sure the relevant tests and build pass. List your results and anything you couldn't test. [CI](.github/workflows/ci.yml) checks desktop types, unit tests and release workflow rules on Linux. It doesn't build installers or run the server integration checks. For release workflow changes, run `node --test client/scripts/release-policy.test.cjs` from the repository root after installing client dependencies.
+Make sure the relevant tests and build pass. List your results and anything you couldn't test. [CI](.github/workflows/ci.yml) checks desktop types, unit tests and workflow policy, then exercises the voice authorizer, LAN gateway, bridge setup and registration with disposable data. It doesn't build installers, start a production stack or connect to a community server. See [security checks](scripts/security/README.md) for local commands, scheduled scans and how to interpret failures.
 
 For user-facing changes, add a short entry under [Unreleased](CHANGELOG.md#unreleased). Note whether it affects the desktop, server kit or both. Move entries to the appropriate release when the download is available.
 

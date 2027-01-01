@@ -1,0 +1,3 @@
+# Match client/radio/run.sh and server/bridge/compose.yaml.
+aiohttp==3.14.5
+matrix-synapse==1.167.1

@@ -1,9 +1,6 @@
 name: CI
 
-# Lint + unit tests for the desktop client. Runs on every PR to master (so the
-# results show up as required status checks) and on master itself after merge.
-# Satisfies the OpenSSF Scorecard "CI-Tests" check and unlocks "Require status
-# checks to pass" in branch protection (add the `lint` and `test` contexts).
+# Keep these job IDs: master requires both lint and test from GitHub Actions.
 
 on:
   pull_request:
@@ -41,6 +38,14 @@ jobs:
         working-directory: client
         run: npm run lint
 
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Scan tracked files and workflow permissions
+        run: bash scripts/security/scan.sh fast
+
   test:
     runs-on: ubuntu-24.04
     permissions:
@@ -63,7 +68,18 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Check desktop and server release boundaries
-        run: node --test client/scripts/release-policy.test.cjs
+        run: node --test client/scripts/release-policy.test.cjs client/scripts/security-policy.test.cjs
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install security test dependencies
+        run: python -m pip install -r scripts/security/requirements.txt
+
+      - name: Authorization, bridge, registration and LAN regressions
+        run: bash scripts/security/regressions.sh
 
       - name: Unit tests
         working-directory: client

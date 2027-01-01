@@ -1,5 +1,7 @@
 """Safety boundary for the opt-in Wi-Fi exercise."""
 
+import base64
+import secrets
 import tempfile
 import unittest
 from pathlib import Path
@@ -101,7 +103,7 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
                         "Connection": "upgrade",
                         "Upgrade": "websocket",
                         "Sec-WebSocket-Version": "13",
-                        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+                        "Sec-WebSocket-Key": base64.b64encode(secrets.token_bytes(16)).decode("ascii"),
                     }
                 )
                 for path in ("/rtc", "/rtc/v1"):
