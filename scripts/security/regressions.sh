@@ -45,6 +45,8 @@ unit() {
 }
 # Compose renders configuration only; LAN relay tests use Unix sockets.
 unit bridge server/bridge test_prepare_instance.py
+unit release server/bridge test_release.py
+unit pipeline server/bridge test_pipeline.py
 unit LAN client radio/test_lan.py
 
 # harness.py restricts each disposable Synapse to loopback and blocks egress

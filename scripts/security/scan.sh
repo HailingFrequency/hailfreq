@@ -65,14 +65,23 @@ case "${1:-}" in
   osv)
     binary osv-scanner google/osv-scanner/releases/download/v2.8.1 osv-scanner_linux_amd64 \
       57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
-    "$work/osv-scanner" scan source --lockfile client/package-lock.json \
+    mkdir -p "$work/locks/bridge" "$work/locks/builder"
+    cp server/bridge/requirements.lock "$work/locks/bridge/requirements.txt"
+    cp server/bridge/builder.lock "$work/locks/builder/requirements.txt"
+    "$work/osv-scanner" scan source --lockfile "$work/locks/bridge/requirements.txt" \
+      --lockfile "$work/locks/builder/requirements.txt" --lockfile client/package-lock.json \
       --lockfile server/livekit-auth/package-lock.json --lockfile server/tests/requirements.txt \
       --lockfile scripts/security/requirements.txt
     ;;
-  trivy|trivy-image|trivy-runtime)
+  trivy|trivy-image|trivy-runtime|install-trivy)
     binary trivy aquasecurity/trivy/releases/download/v0.77.0 trivy_0.77.0_Linux-64bit.tar.gz \
       c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
-    flags=(--timeout 10m --no-progress --severity HIGH,CRITICAL --exit-code 10)
+    if [[ $1 == install-trivy ]]; then
+      mkdir -m 700 "${RUNNER_TEMP:?}/hf-tools"
+      install -m 700 "$work/trivy" "$RUNNER_TEMP/hf-tools/trivy"
+      exit 0
+    fi
+    flags=(--timeout 10m --no-progress --severity "HIGH,CRITICAL" --exit-code 10)
     if [[ $1 == trivy ]]; then
       "$work/trivy" fs "${flags[@]}" --scanners vuln,misconfig .
     elif [[ $1 == trivy-runtime ]]; then
@@ -95,5 +104,5 @@ case "${1:-}" in
     jq -r '.checks[] | [.name,.score,.reason] | @tsv' "$work/scorecard.json"
     jq -e '(.checks | length == 6) and all(.checks[]; .score >= 0)' "$work/scorecard.json" >/dev/null
     ;;
-  *) echo 'Usage: bash scripts/security/scan.sh {fast|semgrep|checkov|osv|trivy|trivy-image|trivy-runtime ARCHIVE|scorecard}' >&2; exit 2 ;;
+  *) echo 'Usage: bash scripts/security/scan.sh {fast|semgrep|checkov|osv|trivy|trivy-image|trivy-runtime ARCHIVE|install-trivy|scorecard}' >&2; exit 2 ;;
 esac

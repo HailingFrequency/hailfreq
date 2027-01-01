@@ -4,6 +4,8 @@ This is a separate development stack in `server/bridge/`. For the standalone ser
 
 Build the client, bridge and voice authorizer from the same revision, for example the [v0.4.0-alpha.3 source tag](https://github.com/HailingFrequency/hailfreq/tree/v0.4.0-alpha.3). This is source, not a published desktop build or server kit. Keep the sibling [livekit-auth](../livekit-auth/README.md) directory: Compose builds it locally. A single Portainer YAML, a Swarm deployment or the release's `latest` image won't supply the matching services. Run the operator commands below from `server/bridge/` on Linux with Docker Engine and a current Compose v2 plugin. Use an isolated host for testing.
 
+For a source-free test installation, see [Matched bridge releases](RELEASE.md). That local preview uses a separate versioned Compose file; the commands below operate the development stack.
+
 ## Compatibility and recovery — read before upgrading
 
 Back up and rehearse restoring the complete, stopped installation before upgrading. Keep a matching copy of the previous binaries, images, configuration, keys and all volumes, including external deployment-specific volumes. Never roll back just the Python modules, images or compose file against newer data. The old resolver does not understand compound requirements or self-service badges. Once the first typed role is saved (including through setup), the versioned `HF-POLICY/2` envelope makes the previous bridge reject the role policy instead of granting access under legacy rules. The marker is permanent even if the roles are later removed. Do not strip it or manually repair the database.
