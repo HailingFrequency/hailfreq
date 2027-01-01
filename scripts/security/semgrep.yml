@@ -1,0 +1,22 @@
+rules:
+  - id: electron-isolation
+    languages: [typescript, javascript]
+    message: Keep Node out of the renderer and preserve Electron isolation.
+    severity: ERROR
+    pattern-either:
+      - pattern: '({..., nodeIntegration: true, ...})'
+      - pattern: '({..., sandbox: false, ...})'
+      - pattern: '({..., contextIsolation: false, ...})'
+      - pattern: '({..., webSecurity: false, ...})'
+  - id: no-disabled-tls
+    languages: [typescript, javascript]
+    message: Keep TLS certificate verification enabled.
+    severity: ERROR
+    pattern: '({..., rejectUnauthorized: false, ...})'
+  - id: python-tls-verification
+    languages: [python]
+    message: Do not disable certificate verification on outgoing requests.
+    severity: ERROR
+    pattern-either:
+      - pattern: $CLIENT.$METHOD(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)

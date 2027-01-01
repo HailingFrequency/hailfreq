@@ -10,6 +10,15 @@ updates:
       - "dependencies"
       - "client"
 
+  - package-ecosystem: "npm"
+    directory: "/server/livekit-auth"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+  - package-ecosystem: "pip"
+    directory: "/scripts/security"
+    schedule:
+      interval: "weekly"
   # Server integration-test Python dependencies
   - package-ecosystem: "pip"
     directory: "/server/tests"
