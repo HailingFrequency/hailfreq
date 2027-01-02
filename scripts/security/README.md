@@ -60,4 +60,8 @@ bash scripts/security/scan.sh trivy-runtime "$review/runtime.tar"
 
 The local runtime check does not replace the weekly builder scan. Review the results before publishing. Remove the temporary review directory and local image when you no longer need them.
 
-If a check fails, inspect the job log. Do not post credentials or sensitive evidence to a public issue. Use the [private reporting process](../../SECURITY.md). Keep fixes in separate reviewed PRs: merging changes under `server/livekit-auth/` into `master` triggers image publication, including the `latest` tag.
+If a check fails, inspect the job log. Do not post credentials or sensitive evidence to a public issue. Use the [private reporting process](../../SECURITY.md). Keep fixes in separate reviewed PRs. Merging no longer publishes an authorizer or moves `latest`.
+
+## Matched runtime gate
+
+The [server pipeline](../../server/bridge/RELEASE.md#release-workflow) builds the bridge and authorizer at one revision and version. It uses the checksum-verified Trivy binary from `scan.sh install-trivy` and a fresh isolated database for both OCI layouts. Missing OS or language coverage, stale data (over 72 hours), scan errors, changed identities and any High or Critical finding, including unfixed findings, block promotion. Review lower severities and unknowns in `verified.json`. This is separate from the scheduled toolchain scan. The scheduled OSV check includes both bridge lockfiles. The protected `test` job runs the offline release and gate tests; the heavier image builds are separate read-only checks. No workflow edits branch protection. A draft is not a deployment.
